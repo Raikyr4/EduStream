@@ -1,6 +1,6 @@
 # EduStream — especificação do projeto
 
-Versão documental: 1.0 · Data: 24/09/2026 · Referência: MVP implementado neste repositório.
+Versão documental: 1.1 · Data: 26/11/2026 · Referência: MVP implementado neste repositório (revisão de aderência ao diagrama: Transmissor no computador do professor, ingestão SRT no serviço de streaming).
 
 Este conjunto documenta a interpretação da imagem **“EduStream — Arquitetura do MVP”**, as instruções textuais do solicitante e as decisões usadas para construir a aplicação. É uma especificação retrospectiva: descreve o produto existente e explicita as escolhas adicionais. Não representa uma lista de requisitos integralmente fornecida ou formalmente aprovada pelo solicitante.
 
@@ -9,7 +9,7 @@ Este conjunto documenta a interpretação da imagem **“EduStream — Arquitetu
 | Documento | Conteúdo |
 |---|---|
 | [Requisitos](REQUISITOS.md) | Fontes, atores, 27 requisitos funcionais, 25 requisitos não funcionais, critérios de aceitação e regras de negócio |
-| [Decisões](DECISOES.md) | 22 registros de decisões: contexto, solução, justificativa e consequências |
+| [Decisões](DECISOES.md) | 24 registros de decisões: contexto, solução, justificativa e consequências |
 | [Funcionalidades](FUNCIONALIDADES.md) | Manual de todas as telas, ações, permissões, fluxos, campos e dados persistidos |
 | [Rastreabilidade](RASTREABILIDADE.md) | Relação entre diagrama, requisitos, decisões, código e evidências de teste |
 | [Arquitetura](ARQUITETURA.md) | Visão técnica dos módulos e da circulação da mídia |
@@ -23,7 +23,7 @@ Permitir que um professor transmita uma aula com áudio e vídeo e que alunos a 
 
 O MVP desenvolvido acrescenta identificação de usuários, organização de salas, chat, presença e histórico de metadados. Esses recursos apoiam a experiência, mas **não aparecem no diagrama**.
 
-Na implantação escolhida, o computador do professor também executa o servidor C++ e seu processo de captura GStreamer. Os alunos executam apenas o frontend no navegador. O desenho original apresenta o serviço de streaming como uma fronteira lógica separada; a implementação reuniu essa responsabilidade no backend para atender ao monólito solicitado. Não existe, nesta versão, envio da câmera do navegador de um professor remoto a um servidor central.
+A implantação segue as três fronteiras do desenho. O **computador do professor** executa a Aplicação EduStream Transmissor (C++) e a pipeline GStreamer que captura webcam e microfone; é nela que o professor inicia e encerra a aula. O **serviço de streaming** é o servidor C++ (monólito modular com API, sinalização, ingestão e banco), que recebe o fluxo multimídia por SRT e o distribui em HLS; pode rodar em outra máquina da rede. O **computador do aluno** executa apenas o Cliente EduStream no navegador. Em uma demonstração, as três partes podem rodar no mesmo computador.
 
 ## Convenção de origem
 
@@ -34,7 +34,7 @@ Na implantação escolhida, o computador do professor também executa o servidor
 | **I** | Inferência técnica para tornar o fluxo da imagem executável |
 | **A** | Acréscimo ou decisão de implementação, sem exigência explícita na imagem |
 
-Um requisito pode combinar origens: por exemplo, iniciar uma aula é **D**, mas exigir login e ser proprietário da sala é **A**. Valores como 720p, 30 fps, 20 segundos e 12 horas são decisões da aplicação, não números extraídos do desenho.
+Um requisito pode combinar origens: por exemplo, iniciar uma aula é **D**, mas exigir login e ser proprietário da sala é **A**. Valores como 720p, 30 fps, SRT/HLS, 30 segundos e 12 horas são decisões da aplicação, não números extraídos do desenho.
 
 ## O que não é possível concluir somente pela imagem
 
@@ -44,4 +44,4 @@ O diagrama não especifica protocolo de transporte, codec, resolução, taxa de 
 
 ## Estado da entrega
 
-A aplicação foi implementada e o fluxo local com mídia sintética foi testado. A captura física está codificada, mas câmera e microfone reais não foram validados. O acesso de outro computador, compatibilidade com outros navegadores e capacidade sob carga também não foram aferidos. Os documentos usam **implementado**, **verificado por teste** e **pendente de validação** como afirmações distintas.
+A aplicação foi implementada; o caminho transmissor → SRT → servidor → HLS foi verificado com mídia sintética e a detecção da webcam e dos microfones do computador de desenvolvimento foi verificada. A imagem e o áudio da captura física não foram validados automaticamente. O estado de cada teste está em [Validação](VALIDACAO.md). O acesso de outro computador, compatibilidade com outros navegadores e capacidade sob carga também não foram aferidos. Os documentos usam **implementado**, **verificado por teste** e **pendente de validação** como afirmações distintas.

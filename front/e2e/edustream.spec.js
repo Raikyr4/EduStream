@@ -1,9 +1,36 @@
 import { test, expect } from "@playwright/test";
 import { mkdirSync } from "node:fs";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { resolve } from "node:path";
 
-test("professor transmite, aluno reproduz audio/video e conversa; interface responsiva", async ({
+const TRANSMITTER_PORT = 18091;
+const startTransmitter = async () => {
+  const app = spawn(
+    resolve("../transmissor/build/edustream-transmissor.exe"),
+    [],
+    {
+      cwd: resolve("../transmissor"),
+      env: {
+        ...process.env,
+        TRANSMITTER_PORT: String(TRANSMITTER_PORT),
+        TRANSMITTER_OPEN_BROWSER: "false",
+        EDUSTREAM_SERVER: "http://127.0.0.1:8080",
+      },
+      stdio: "ignore",
+    },
+  );
+  for (let i = 0; i < 40; i++) {
+    try {
+      const r = await fetch(`http://127.0.0.1:${TRANSMITTER_PORT}/local/state`);
+      if (r.ok) return app;
+    } catch {}
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  app.kill();
+  throw new Error("Transmissor nao iniciou");
+};
+
+test("professor transmite pelo Transmissor, aluno reproduz audio/video e conversa; interface responsiva", async ({
   browser,
   page,
 }) => {
@@ -37,7 +64,7 @@ test("professor transmite, aluno reproduz audio/video e conversa; interface resp
     const me = await (await page.request.get("/api/auth/me")).json();
     users.push(me.id);
   };
-  let studentContext;
+  let studentContext, transmitterContext, transmitterApp;
   try {
     await page.goto("/");
     await page.screenshot({
@@ -90,10 +117,43 @@ test("professor transmite, aluno reproduz audio/video e conversa; interface resp
       page.getByRole("heading", { name: "Aula ao vivo de integração" }),
     ).toBeVisible();
     lessonId = page.url().split("/").at(-1);
-    await page.getByRole("button", { name: "Iniciar transmissão" }).click();
     await expect(
-      page.getByRole("button", { name: "Encerrar aula", exact: true }),
-    ).toBeEnabled({ timeout: 30000 });
+      page.getByRole("link", { name: "Abrir o Transmissor" }),
+    ).toBeVisible();
+    // Professor -> Aplicacao EduStream Transmissor -> Inicia aula
+    transmitterApp = await startTransmitter();
+    transmitterContext = await browser.newContext({
+      baseURL: `http://127.0.0.1:${TRANSMITTER_PORT}`,
+      viewport: { width: 1280, height: 900 },
+    });
+    const transmitter = await transmitterContext.newPage();
+    transmitter.on("pageerror", (error) => errors.push(error.message));
+    await transmitter.goto("/");
+    await transmitter
+      .getByLabel("Servidor de streaming")
+      .fill("http://127.0.0.1:8080");
+    await transmitter
+      .getByLabel("E-mail do professor")
+      .fill(`teacher${suffix}@test.invalid`);
+    await transmitter.getByLabel("Senha").fill("TesteNavegador!42");
+    await transmitter
+      .getByRole("button", { name: "Conectar ao servidor" })
+      .click();
+    await transmitter
+      .getByRole("combobox", { name: "Aula", exact: true })
+      .selectOption(lessonId);
+    await transmitter.getByLabel("Sinal de teste").check();
+    await transmitter.screenshot({
+      path: "../tests/artifacts/transmissor.png",
+      fullPage: true,
+    });
+    await transmitter.getByRole("button", { name: "Iniciar aula" }).click();
+    await expect(
+      transmitter
+        .getByLabel("Estado da transmissão")
+        .getByText("Ao vivo", { exact: true })
+        .first(),
+    ).toBeVisible({ timeout: 40000 });
     await expect
       .poll(() => page.locator("video").evaluate((v) => v.readyState), {
         timeout: 30000,
@@ -141,9 +201,17 @@ test("professor transmite, aluno reproduz audio/video e conversa; interface resp
         () => document.documentElement.scrollWidth <= innerWidth,
       ),
     ).toBe(true);
-    await page
+    await transmitter.screenshot({
+      path: "../tests/artifacts/transmissor-ao-vivo.png",
+      fullPage: true,
+    });
+    // Professor -> Transmissor -> Encerra aula
+    await transmitter
       .getByRole("button", { name: "Encerrar aula", exact: true })
       .click();
+    await expect(
+      transmitter.getByRole("button", { name: "Iniciar aula" }),
+    ).toBeVisible();
     await expect(
       student.getByRole("heading", { name: "Esta aula foi encerrada" }),
     ).toBeVisible();
@@ -152,6 +220,8 @@ test("professor transmite, aluno reproduz audio/video e conversa; interface resp
     if (lessonId)
       await page.request.post(`/api/lessons/${lessonId}/stop`, { data: {} });
     await studentContext?.close();
+    await transmitterContext?.close();
+    transmitterApp?.kill();
     if (users.length)
       execFileSync("python", [resolve("../tests/cleanup.py"), ...users], {
         stdio: "pipe",

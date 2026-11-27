@@ -1,6 +1,7 @@
 import { MonitorPlay } from "lucide-react";
 const labels = {
   ready: "Pronta para iniciar",
+  starting: "Conectando transmissor",
   live: "Ao vivo",
   ended: "Encerrada",
   failed: "Captura interrompida",

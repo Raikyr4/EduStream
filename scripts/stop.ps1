@@ -1,7 +1,10 @@
+# Stops the processes started with -Background (server and/or transmitter).
 $root = Split-Path $PSScriptRoot -Parent
-$pidFile = Join-Path $root 'back/runtime/server.pid'
-if (Test-Path $pidFile) {
- $serverProcess = Get-Process -Id ([int](Get-Content $pidFile)) -ErrorAction SilentlyContinue
- if ($serverProcess -and $serverProcess.Path -eq (Join-Path $root 'back/build/edustream.exe')) { Stop-Process -Id $serverProcess.Id; Write-Host 'EduStream encerrado.' }
- Remove-Item -LiteralPath $pidFile
+foreach ($item in @(@('back/runtime/server.pid', 'back\build\edustream.exe', 'Servidor EduStream'), @('transmissor/runtime/transmissor.pid', 'transmissor\build\edustream-transmissor.exe', 'EduStream Transmissor'))) {
+ $pidFile = Join-Path $root $item[0]
+ if (Test-Path $pidFile) {
+  $process = Get-Process -Id ([int](Get-Content $pidFile)) -ErrorAction SilentlyContinue
+  if ($process -and $process.Path -eq (Join-Path $root $item[1])) { Stop-Process -Id $process.Id; Write-Host "$($item[2]) encerrado." }
+  Remove-Item -LiteralPath $pidFile
+ }
 }

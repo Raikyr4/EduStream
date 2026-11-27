@@ -58,22 +58,27 @@ A sala mostra título, estado, professor, disciplina, descrição, data, presen�
 
 O compartilhamento não envia mensagens e não cria convite público ou matrícula. O destinatário precisa se autenticar. Para outro computador, o endereço deve conter o IP/nome acessível do servidor, não `localhost`. A disponibilidade do botão de copiar depende das permissões e do contexto seguro aceito pelo navegador.
 
-### F10 — Estúdio do professor e escolha de fonte — RF01, RF03, RF04, RF20
+### F10 — Aplicação EduStream Transmissor: aula, fonte e dispositivos — RF01, RF03, RF04, RF20
 
-Somente o professor proprietário vê os controles do estúdio, enquanto a aula não estiver encerrada. Há duas opções:
+O professor executa o **EduStream Transmissor** no próprio computador (`scripts/transmissor.ps1`), que abre `http://localhost:8090`. Ele entra com a mesma conta de professor do EduStream e informa o endereço do servidor de streaming (pode ser outro computador da rede). Contas de aluno são recusadas.
+
+1. **Escolha a aula:** lista as salas do professor ainda não encerradas; também é possível criar uma sala ali mesmo.
+2. **Captura de áudio e vídeo:**
 
 | Fonte | Comportamento |
 |---|---|
-| **Vídeo e áudio de teste** | GStreamer gera bola em movimento e tom senoidal; não abre câmera/microfone. Opção inicial da interface |
-| **Câmera + microfone do servidor** | Abre os dispositivos padrão do computador do backend. Depende de drivers, permissões do Windows e disponibilidade dos dispositivos |
+| **Webcam e microfone** (padrão) | Captura a webcam (`mfvideosrc`) e o microfone (`wasapi2src`) deste computador. A lista vem do `gst-device-monitor`; “padrão do sistema” usa os dispositivos padrão do Windows. Depende de drivers e da permissão de acesso de aplicativos desktop à câmera/microfone |
+| **Sinal de teste** | GStreamer gera bola em movimento e tom senoidal; não abre câmera/microfone. Para demonstração e testes |
 
-Não existe pré-visualização local independente antes do início: o professor vê o mesmo HLS após a publicação. A interface impede troca de fonte durante a transmissão. Não há seleção de dispositivo por nome, controle de ganho, opção somente áudio/vídeo ou compartilhamento de tela.
+3. **Inicie a aula:** botão **Iniciar aula**.
+
+Na sala do Cliente EduStream, o professor proprietário vê o painel “Seu estúdio · EduStream Transmissor”, com o estado da aula e o botão **Abrir o Transmissor**; o navegador não inicia captura no servidor. Não existe pré-visualização local antes do início: o professor confere a imagem pela sala após a publicação. Fonte e dispositivos não mudam durante a transmissão. Não há controle de ganho, opção somente áudio/vídeo ou compartilhamento de tela.
 
 ### F11 — Iniciar transmissão — RF01, RF05, RF06, RF21
 
-Ao clicar em **Iniciar transmissão**, a interface mostra espera e o backend verifica sessão, papel, propriedade, estado e disponibilidade da captura. O backend cria uma chave e uma pasta para aquela tentativa, inicia o GStreamer e espera a primeira playlist por até aproximadamente 20 segundos.
+Ao clicar em **Iniciar aula**, o Transmissor envia a sinalização `start` ao servidor, que verifica sessão, papel, propriedade e estado; abre uma ingestão SRT numa porta livre, gera senha e chave novas e marca a aula **Conectando transmissor** (`starting`). O Transmissor então inicia a pipeline local (H.264 + AAC → MPEG-TS) e envia o fluxo por SRT.
 
-Com sucesso, a aula passa a **Ao vivo**. O servidor fornece playlist e segmentos autenticados; os alunos que já estiverem na sala detectam a mudança na próxima consulta. Uma segunda captura no mesmo servidor é rejeitada. O sistema não apresenta dois fluxos simultâneos nem mantém uma fila de espera.
+Quando a primeira playlist HLS é gravada, o servidor marca **Ao vivo**; o Transmissor mostra “Ao vivo”, tempo no ar, alunos assistindo e os dispositivos usados, e oferece **Abrir sala no EduStream**. Os alunos que já estiverem na sala detectam a mudança na próxima consulta. Vários professores podem transmitir ao mesmo tempo, cada um do seu computador, até o limite de ingestões do servidor (padrão 10).
 
 ### F12 — Assistir e controlar reprodução — RF08
 
@@ -83,59 +88,21 @@ Volume, pausa local e eventual tela cheia dependem dos controles nativos do nave
 
 ### F13 — Encerrar transmissão — RF02
 
-O proprietário seleciona **Encerrar aula**. O backend termina o processo de captura, grava `ended` e horário de término e remove a presença daquela aula. Novas requisições de mídia deixam de ser autorizadas; buffers já carregados no navegador podem ainda conter alguns segundos, e a sala muda na próxima atualização.
+O professor clica **Encerrar aula** no Transmissor. O servidor grava `ended` e o horário de término, fecha a ingestão e remove a presença daquela aula; o Transmissor para a pipeline e volta à tela inicial. Novas requisições de mídia deixam de ser autorizadas; buffers já carregados no navegador podem ainda conter alguns segundos, e a sala muda na próxima atualização.
 
-O chat deixa de aceitar envio, mas suas últimas mensagens permanecem visíveis. A sala encerrada não pode ser reutilizada para uma nova transmissão. Fechar a aba do professor não equivale a encerrar a aula.
+O chat deixa de aceitar envio, mas suas últimas mensagens permanecem visíveis. A sala encerrada não pode ser reutilizada. Fechar apenas a página do Transmissor não encerra a aula; fechar o executável interrompe o fluxo, e o servidor marca a aula como interrompida.
 
 ### F14 — Aguardar, tratar falhas e tentar novamente — RF21–RF23, RF27
 
-- Aula pronta: player apresenta espera, sem captura iniciada.
+- Aula pronta: player apresenta espera.
+- Aula conectando: player informa que a aula está começando.
 - Aula encerrada: apresenta mensagem de encerramento.
-- Aula com captura malsucedida: estado de falha e diagnóstico; proprietário pode corrigir a causa e tentar iniciar de novo.
-- GStreamer ausente: aviso de configuração e rejeição do início.
-- Outro professor transmitindo: conflito informado; nenhuma segunda pipeline é iniciada.
-- Captura terminada inesperadamente: consulta de saúde/estado detecta e registra `failed`.
+- Pipeline local falhou (câmera ocupada, permissão negada, plugin ausente): o Transmissor mostra o erro do GStreamer e o caminho do log; **Tentar novamente** reinicia.
+- Mídia não chegou ao servidor em 30 s (rede/firewall UDP) ou o fluxo parou por 10 s (transmissor fechado, queda de rede): o servidor marca `failed`; o Transmissor e a sala mostram o motivo; o professor pode tentar de novo.
+- GStreamer ausente no servidor ou no transmissor: aviso de configuração e rejeição do início.
+- Limite de aulas simultâneas: início rejeitado com mensagem.
 - Erro fatal de reprodução reportado pelo hls.js: botão **Reconectar** recria o player. Não reinicia a pipeline do professor.
-- Falha de conexão com API: mensagem de erro e novas consultas nos intervalos normais; não há garantia de recuperação sem intervenção.
-
-O fallback HLS nativo não tem o mesmo tratamento de erro fatal do hls.js. Algumas falhas anteriores à criação da pipeline rejeitam a operação sem mudar o estado da sala. Os detalhes por tentativa ficam em `back/runtime/<chave>/pipeline.log`.
-
-## 4. Participação e conversa
-
-### F15 — Presença — RF24
-
-Ao abrir uma sala ao vivo, o cliente envia heartbeat imediatamente e a cada 15 segundos. O servidor registra um usuário uma vez por aula; entradas atualizadas nos últimos 35 segundos compõem o contador. O proprietário da aula é excluído.
-
-Fechar a página interrompe os heartbeats, mas o participante pode continuar contado até expirar a janela e ocorrer nova consulta. Várias abas do mesmo usuário não somam espectadores adicionais. Outro professor assistindo pode ser contado. Não há lista nominal de participantes, relatório de frequência ou verificação de atenção/reprodução.
-
-### F16 — Enviar e ler mensagens — RF25
-
-Durante `live`, professor e alunos digitam no campo **Mensagem** e enviam pelo botão com ícone de envio ou pelo submit do formulário. A interface remove espaços das extremidades, impede envio vazio e desabilita o campo durante envio.
-
-Cada mensagem mostra iniciais, nome do autor, indicação **PROF.** quando seu papel é professor e horário local formatado em pt-BR. O conteúdo é exibido como texto pelo React. A atualização ocorre a cada 4 segundos, e o próprio autor recarrega mensagens após enviar.
-
-A consulta retorna as últimas 100 mensagens em ordem de ID crescente; a contagem visual representa o número carregado, não todo o histórico da aula. Não existem mensagens privadas, anexos, respostas encadeadas, edição, exclusão, moderação ou carregamento de mensagens mais antigas. A leitura exige sessão e continua disponível após o término.
-
-## 5. Regras de campos e limites
-
-**Unidades:** no backend C++, os comprimentos de strings são medidos por `std::string::size()`, isto é, bytes UTF-8. Os atributos HTML usam a contagem do navegador, que não é idêntica para acentos e outros caracteres multibyte. O servidor é a validação final. Esses limites não devem ser apresentados genericamente como um número uniforme de caracteres Unicode.
-
-| Campo | Regra atual no backend |
-|---|---|
-| Nome | String obrigatória, 2–80 bytes |
-| E-mail | String obrigatória, 3–200 bytes, sem espaços no padrão validado, com `@` e domínio contendo ponto; convertido para minúsculas; único |
-| Senha | String obrigatória, 8–72 bytes; não há exigência de composição específica |
-| Perfil | Somente `teacher` ou `student` |
-| Título | String obrigatória, 3–120 bytes |
-| Disciplina | String obrigatória, 2–60 bytes |
-| Descrição | String opcional, vazia por padrão, até 2.000 bytes |
-| Fonte | Somente `test` ou `camera` |
-| Mensagem | String obrigatória, 1–1.000 bytes; banco também impõe `length(body)` entre 1 e 1.000 |
-| ID em rota | Sequência de 1–18 dígitos, convertida para BIGINT na consulta |
-| Chave de mídia | 64 dígitos hexadecimais minúsculos; corresponde à tentativa atual |
-| Corpo HTTP | Limite configurado de 16.384 bytes |
-
-A validação comum rejeita NUL e valores compostos somente de espaço, tabulação ou quebra de linha. Descrição usa validação própria e não passa por todas essas verificações. Não há normalização geral de espaços em nome, título ou disciplina; no chat, o trim é feito pela interface.
+- Falha de conexão com API: mensagem de erro e novas consultas nos intervalos normais.
 
 ## 6. Matriz de ações por perfil
 
@@ -144,7 +111,7 @@ A validação comum rejeita NUL e valores compostos somente de espaço, tabulaç
 | Cadastro/login | Sim | Pode abrir nova sessão | Pode abrir nova sessão | Pode abrir nova sessão |
 | Catálogo e detalhes | Não | Sim | Sim | Sim |
 | Criar sala | Não | Não | Sim, tornando-se proprietário da nova sala | Sim |
-| Iniciar/encerrar a sala consultada | Não | Não | Não | Sim, conforme estado |
+| Iniciar/encerrar a aula (pelo Transmissor) | Não | Não | Não | Sim, conforme estado |
 | Assistir à mídia | Não | Se `live` | Se `live` | Se `live` |
 | Ler últimas mensagens | Não | Sim | Sim | Sim |
 | Enviar mensagem | Não | Se `live` | Se `live` | Se `live` |
@@ -153,22 +120,22 @@ A validação comum rejeita NUL e valores compostos somente de espaço, tabulaç
 | Minhas aulas | Não | Não | Sim, suas próprias salas | Sim |
 | Consultar histórico | Não | Sim | Sim | Sim |
 
-O endpoint de saúde não exige autenticação. As permissões críticas são verificadas no backend, além de os controles serem ocultados na interface.
+O endpoint de saúde não exige autenticação. As permissões críticas são verificadas no servidor; o Transmissor só aceita contas de professor.
 
 ## 7. Fluxos de uso completos
 
 ### CU01 — Professor prepara e transmite uma aula
 
-**Precondições:** backend/banco funcionando; GStreamer disponível; conta de professor.
+**Precondições:** servidor e banco funcionando; EduStream Transmissor e GStreamer no computador do professor; conta de professor; porta UDP de ingestão acessível.
 
-1. Entrar e criar sala com título e disciplina.
-2. Selecionar fonte de teste ou dispositivos do servidor.
-3. Iniciar e aguardar preparação.
-4. Compartilhar endereço acessível aos alunos.
-5. Acompanhar a reprodução, as mensagens e o indicador de presença.
-6. Encerrar explicitamente.
+1. Entrar no EduStream e criar a sala com título e disciplina (ou criá-la no Transmissor).
+2. Abrir o EduStream Transmissor e entrar com a conta de professor e o endereço do servidor.
+3. Escolher a aula, a webcam e o microfone (ou o sinal de teste).
+4. Clicar **Iniciar aula** e aguardar “Ao vivo”.
+5. Compartilhar o endereço da sala; acompanhar reprodução, mensagens e presença pela sala.
+6. Clicar **Encerrar aula** no Transmissor.
 
-**Pós-condição:** sala encerrada no histórico, sem captura ativa e sem novos envios no chat. Em falha, consultar aviso/log e corrigir dispositivos/configuração antes de tentar novamente.
+**Pós-condição:** sala encerrada no histórico, sem captura nem ingestão ativas e sem novos envios no chat. Em falha, consultar a mensagem/log, corrigir dispositivos, rede ou configuração e tentar novamente.
 
 ### CU02 — Aluno acessa uma aula
 
@@ -184,15 +151,15 @@ O endpoint de saúde não exige autenticação. As permissões críticas são ve
 
 ### CU03 — Demonstrar sem webcam
 
-**Precondições:** ambiente local e duas sessões de navegador independentes.
+**Precondições:** servidor e Transmissor executando; duas sessões de navegador independentes.
 
 1. Na primeira sessão, cadastrar professor e criar sala.
-2. Iniciar com **Vídeo e áudio de teste**.
+2. No Transmissor, entrar como esse professor, escolher a sala e **Sinal de teste**, e clicar **Iniciar aula**.
 3. Na outra sessão, cadastrar aluno e abrir a sala.
 4. Confirmar imagem em movimento, ativar som e trocar mensagem.
-5. Encerrar pelo professor.
+5. Encerrar pelo Transmissor.
 
-**Resultado:** o caminho GStreamer → C++/HTTP → navegador é exercitado com mídia gerada, sem simular as respostas da API.
+**Resultado:** o caminho Transmissor → GStreamer → SRT → servidor → HLS → navegador é exercitado com mídia gerada, sem simular respostas da API.
 
 ## 8. Dados persistidos
 
@@ -202,7 +169,7 @@ Schema: `edustream`. Todos os identificadores de entidade são BIGINT gerados pe
 |---|---|
 | `users` | `id`, `name`, `email` único, `password_hash`, `role`, `created_at`; identifica conta e papel |
 | `sessions` | `token_hash` como chave, `user_id`, `expires_at`; autenticação revogável sem armazenar token bruto |
-| `lessons` | `id`, `teacher_id`, `title`, `subject`, `description`, `status`, `source`, `stream_key`, `created_at`, `started_at`, `ended_at`, `error`; metadados e última tentativa de transmissão |
+| `lessons` | `id`, `teacher_id`, `title`, `subject`, `description`, `status` (`ready`, `starting`, `live`, `ended`, `failed`), `source`, `stream_key`, `created_at`, `started_at`, `ended_at`, `error`; metadados e última tentativa de transmissão |
 | `attendance` | Chave composta `lesson_id`/`user_id`, `last_seen`; último heartbeat por usuário/aula |
 | `messages` | `id`, `lesson_id`, `user_id`, `body`, `created_at`; conversa textual |
 
@@ -214,22 +181,28 @@ Relacionamentos: um usuário pode ter várias sessões, aulas e mensagens; uma a
 
 | Recurso | Funcionalidade operacional |
 |---|---|
-| `scripts/setup.ps1` | Prepara compilador/runtime em `.tools` e solicita senha se não houver `.env` |
-| `scripts/build.ps1` | Compila C++ e frontend; o servidor deve estar parado antes de substituir executável |
-| `scripts/start.ps1` | Executa em terminal ou, com `-Background`, sem janela e com arquivos de log/PID |
-| `scripts/stop.ps1` | Encerra o processo identificado pelo PID do modo background após verificar seu caminho |
-| `/api/health` | Diagnóstico básico; existência de GStreamer não garante plugins/dispositivos funcionais |
+| `scripts/setup.ps1` | Prepara o compilador em `.tools`, reutiliza ou instala o GStreamer, cria `back/.env` (pede a senha do banco) e `transmissor/.env` |
+| `scripts/build.ps1` | Compila servidor, transmissor, teste de pipeline e frontend; pare os executáveis antes de substituí-los |
+| `scripts/start.ps1` | Executa o servidor em terminal ou, com `-Background`, sem janela e com arquivos de log/PID |
+| `scripts/transmissor.ps1` | Executa o Transmissor no computador do professor (`-Server http://IP:8080` define o servidor; `-Background` sem janela) |
+| `scripts/stop.ps1` | Encerra servidor e/ou transmissor iniciados com `-Background`, após verificar o caminho do executável |
+| `/api/health` | Diagnóstico do servidor; existência de GStreamer não garante plugins funcionais |
 | `back/runtime/server*.log` | Saída/erros do servidor iniciado em background |
-| `back/runtime/<chave>/pipeline.log` | Diagnóstico da pipeline daquela tentativa |
+| `back/runtime/<chave>/ingest.log` | Diagnóstico da ingestão SRT → HLS daquela tentativa |
+| `transmissor/runtime/captura-aula<id>-<hora>.log` | Diagnóstico da pipeline de captura no computador do professor |
 
 | Variável | Efeito |
 |---|---|
-| `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`, `PGPASSWORD` | Conexão PostgreSQL; senha mantida apenas em ambiente/configuração local |
-| `HOST`, `PORT` | Endereço de escuta e porta; padrões `0.0.0.0`/`8080` |
-| `GSTREAMER_BIN` | Pasta que contém o executável GStreamer |
-| `COOKIE_SECURE` | Quando exatamente `true`, acrescenta Secure ao cookie de login; requer HTTPS na implantação |
-| `POSTGRES_HOME` | Variável de ambiente usada pelos scripts para localizar headers, bibliotecas e DLLs do PostgreSQL |
+| `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`, `PGPASSWORD` | Servidor: conexão PostgreSQL; senha mantida apenas em configuração local |
+| `HOST`, `PORT` | Servidor: endereço de escuta HTTP; padrões `0.0.0.0`/`8080` |
+| `SRT_PORT`, `SRT_PORTS`, `SRT_LATENCY` | Servidor: primeira porta UDP de ingestão (9000), quantidade de portas/aulas simultâneas (10) e latência SRT em ms (200) |
+| `INGEST_CONNECT_TIMEOUT`, `INGEST_STALE_TIMEOUT` | Servidor: segundos para a mídia chegar (30) e para considerar o fluxo parado (10) |
+| `GSTREAMER_BIN` | Servidor e transmissor: pasta do `gst-launch-1.0.exe`; vazio ou inválido = detecção da instalação padrão |
+| `COOKIE_SECURE` | Servidor: quando exatamente `true`, acrescenta Secure ao cookie; requer HTTPS |
+| `EDUSTREAM_SERVER` | Transmissor: endereço padrão do servidor exibido no login |
+| `TRANSMITTER_PORT`, `TRANSMITTER_OPEN_BROWSER` | Transmissor: porta local (8090) e abertura automática do navegador |
+| `POSTGRES_HOME` | Scripts: localização de headers, bibliotecas e DLLs do PostgreSQL |
 
-Variáveis de ambiente já definidas prevalecem sobre `back/.env`. O carregador desse arquivo é simples: usa linhas `CHAVE=valor`, sem interpolação ou remoção de aspas. Os caminhos relativos dependem de executar o backend com diretório de trabalho `back`, como fazem os scripts. Mensagens de URL dos scripts usam a porta padrão mesmo se a porta tiver sido personalizada.
+Variáveis de ambiente já definidas prevalecem sobre `back/.env` e `transmissor/.env`. O carregador desse arquivo é simples: usa linhas `CHAVE=valor`, sem interpolação ou remoção de aspas. Os caminhos relativos dependem de executar o servidor em `back/` e o transmissor em `transmissor/`, como fazem os scripts. Mensagens de URL dos scripts usam a porta padrão mesmo se a porta tiver sido personalizada.
 
-Para rede local, o operador deve fornecer IP acessível e liberar a comunicação necessária. Para Internet, são necessárias decisões adicionais de domínio/roteamento, HTTPS, privilégio de banco e controle de cadastro; não existe botão de publicação.
+Para rede local, o operador deve fornecer IP acessível e liberar no servidor a porta TCP 8080 e as portas UDP de ingestão SRT. Para Internet, são necessárias decisões adicionais de domínio/roteamento, HTTPS, privilégio de banco e controle de cadastro; não existe botão de publicação.

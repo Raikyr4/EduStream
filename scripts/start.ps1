@@ -9,7 +9,7 @@ if ($Background) {
  $pidFile = Join-Path $root 'back/runtime/server.pid'
  if (Test-Path $pidFile) {
   $existing = Get-Process -Id ([int](Get-Content $pidFile)) -ErrorAction SilentlyContinue
-  if ($existing -and $existing.Path -eq (Join-Path $root 'back/build/edustream.exe')) {
+  if ($existing -and $existing.Path -eq (Join-Path $root 'back\build\edustream.exe')) {
    Write-Host "EduStream ja esta em execucao (PID $($existing.Id)): http://localhost:8080"
    return
   }

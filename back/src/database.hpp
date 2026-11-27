@@ -1,5 +1,7 @@
 #pragma once
 #include "common.hpp"
+#include <algorithm>
+#include <filesystem>
 #include <libpq-fe.h>
 #include <memory>
 #include <mutex>
@@ -55,16 +57,25 @@ class Database {
         }
         return rows;
     }
-    void migrate(const std::string &path) {
+    // Applies every migrations/*.sql in name order; each file is idempotent.
+    void migrate(const std::string &dir) {
+        std::vector<std::filesystem::path> files;
+        for (auto &entry : std::filesystem::directory_iterator(dir))
+            if (entry.path().extension() == ".sql")
+                files.push_back(entry.path());
+        std::sort(files.begin(), files.end());
         std::lock_guard<std::mutex> lock(mutex_);
-        auto sql = "BEGIN;\n" + readFile(path) + "\nCOMMIT;";
-        auto *r = PQexec(conn_, sql.c_str());
-        if (PQresultStatus(r) != PGRES_COMMAND_OK) {
-            std::string e = PQresultErrorMessage(r);
+        for (auto &file : files) {
+            auto sql = "BEGIN;\n" + readFile(file.string()) + "\nCOMMIT;";
+            auto *r = PQexec(conn_, sql.c_str());
+            if (PQresultStatus(r) != PGRES_COMMAND_OK) {
+                std::string e = file.filename().string() + ": " + PQresultErrorMessage(r);
+                PQclear(r);
+                PQclear(PQexec(conn_, "ROLLBACK"));
+                throw std::runtime_error(e);
+            }
             PQclear(r);
-            throw std::runtime_error(e);
         }
-        PQclear(r);
     }
 };
 } // namespace edu

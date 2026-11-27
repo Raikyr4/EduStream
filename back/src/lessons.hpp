@@ -11,8 +11,8 @@ class Lessons {
   public:
     explicit Lessons(Database &db) : db_(db) {}
     json list() {
-        return db_.query(select_ + "ORDER BY CASE l.status WHEN 'live' THEN 0 WHEN 'ready' THEN 1 ELSE 2 "
-                                   "END,l.created_at DESC LIMIT 200");
+        return db_.query(select_ + "ORDER BY CASE l.status WHEN 'live' THEN 0 WHEN 'starting' THEN 1 "
+                                   "WHEN 'ready' THEN 2 ELSE 3 END,l.created_at DESC LIMIT 200");
     }
     json get(const std::string &id) {
         auto rows = db_.query(select_ + "WHERE l.id=$1::bigint", {id});

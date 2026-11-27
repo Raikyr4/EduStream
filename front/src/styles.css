@@ -1240,6 +1240,10 @@ textarea {
 .badge.ended {
   color: #8a9481;
 }
+.badge.starting {
+  color: #9a7a2c;
+  background: #fbf3dc;
+}
 .badge.failed {
   color: #ae6747;
   background: #fff0e5;
@@ -1389,6 +1393,9 @@ textarea {
 }
 .studio-controls .button {
   font-size: 11px;
+}
+.studio-controls a.button {
+  text-decoration: none;
 }
 .studio-note {
   font-size: 10px;

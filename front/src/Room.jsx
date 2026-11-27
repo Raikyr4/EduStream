@@ -6,11 +6,10 @@ import {
   ChevronRight,
   Clock3,
   Copy,
+  ExternalLink,
   MessageCircle,
-  Radio,
   Send,
   Settings2,
-  Square,
   Users,
 } from "lucide-react";
 import { api, post } from "./api";
@@ -30,12 +29,48 @@ function Player(props) {
     </Suspense>
   );
 }
+// Professor -> "Inicia/encerra aula" happens in the Aplicacao EduStream Transmissor,
+// which runs on the professor's computer and controls the local GStreamer pipeline.
+const TRANSMITTER_URL = "http://localhost:8090/transmissor.html";
+function TransmitterNotice({ status }) {
+  const text = {
+    ready:
+      "Para iniciar, abra o EduStream Transmissor no seu computador: ele captura sua webcam e seu microfone e envia a aula ao servidor de streaming.",
+    starting:
+      "O servidor aguarda o fluxo multimídia do seu Transmissor. A aula aparece para a turma assim que a mídia chegar.",
+    live: "Sua aula está ao vivo. Use o EduStream Transmissor para encerrá-la.",
+    failed:
+      "A transmissão foi interrompida. Abra o EduStream Transmissor para tentar novamente ou encerrar a aula.",
+  }[status];
+  return (
+    <div className="studio">
+      <div className="studio-label">
+        <Settings2 size={20} />
+        <div>
+          <strong>Seu estúdio · EduStream Transmissor</strong>
+          <span>
+            Início e encerramento da aula pelo computador do professor
+          </span>
+        </div>
+      </div>
+      <p className="studio-note">{text}</p>
+      <div className="studio-controls">
+        <a
+          className="button primary"
+          href={TRANSMITTER_URL}
+          target="_blank"
+          rel="noreferrer"
+        >
+          <ExternalLink size={16} /> Abrir o Transmissor
+        </a>
+      </div>
+    </div>
+  );
+}
 export default function Room({ id, user, onBack, notify }) {
   const [lesson, setLesson] = useState(null),
     [messages, setMessages] = useState([]),
     [text, setText] = useState(""),
-    [source, setSource] = useState("test"),
-    [busy, setBusy] = useState(false),
     [sending, setSending] = useState(false),
     [error, setError] = useState(""),
     [copied, setCopied] = useState(false);
@@ -70,21 +105,6 @@ export default function Room({ id, user, onBack, notify }) {
     const t = setInterval(beat, 15000);
     return () => clearInterval(t);
   }, [id, lesson?.status]);
-  async function action(action) {
-    setBusy(true);
-    try {
-      setLesson(await post(`/lessons/${id}/${action}`, { source }));
-      notify(
-        action === "start"
-          ? "Sua aula está ao vivo!"
-          : "Transmissão encerrada.",
-      );
-    } catch (e) {
-      notify(e.message, "error");
-    } finally {
-      setBusy(false);
-    }
-  }
   async function send(e) {
     e.preventDefault();
     if (!text.trim() || sending) return;
@@ -152,56 +172,7 @@ export default function Room({ id, user, onBack, notify }) {
         <section>
           <Player lesson={lesson} muted />
           {owner && lesson.status !== "ended" && (
-            <div className="studio">
-              <div className="studio-label">
-                <Settings2 size={20} />
-                <div>
-                  <strong>Seu estúdio</strong>
-                  <span>
-                    {busy
-                      ? "Preparando captura, aguarde até 20 segundos…"
-                      : "Controle a transmissão desta aula"}
-                  </span>
-                </div>
-              </div>
-              <div className="studio-controls">
-                <select
-                  aria-label="Fonte da transmissão"
-                  value={source}
-                  onChange={(e) => setSource(e.target.value)}
-                  disabled={busy || lesson.status === "live"}
-                >
-                  <option value="test">Vídeo e áudio de teste</option>
-                  <option value="camera">Câmera + microfone do servidor</option>
-                </select>
-                <button
-                  className={
-                    "button " +
-                    (lesson.status === "live" ? "danger" : "primary")
-                  }
-                  disabled={busy}
-                  onClick={() =>
-                    action(lesson.status === "live" ? "stop" : "start")
-                  }
-                >
-                  {lesson.status === "live" ? (
-                    <Square size={15} />
-                  ) : (
-                    <Radio size={17} />
-                  )}{" "}
-                  {busy
-                    ? "Aguarde…"
-                    : lesson.status === "live"
-                      ? "Encerrar aula"
-                      : "Iniciar transmissão"}
-                </button>
-              </div>
-              <p className="studio-note">
-                {source === "test"
-                  ? "Modo de demonstração: imagem em movimento e tom de áudio gerados pelo GStreamer."
-                  : "Usa a câmera e o microfone padrão do computador onde o backend está rodando."}
-              </p>
-            </div>
+            <TransmitterNotice status={lesson.status} />
           )}
           <div className="lesson-about">
             <span className="overline">SOBRE ESTA AULA</span>

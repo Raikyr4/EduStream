@@ -28,7 +28,7 @@ Leia a [convenção de origem](ESPECIFICACAO.md) antes de interpretar as tabelas
 |---|---|---|
 | U01 | Usar C++ | Backend C++17 |
 | U02 | Frontend pode ser React | React foi adotado; era uma opção autorizada, não uma exigência da imagem |
-| U03 | Monólito modular, pastas separadas de frontend e backend | `front/` e `back/`, com um servidor C++ na versão compilada |
+| U03 | Monólito modular, pastas separadas de frontend e backend | `front/` e `back/`; o servidor C++ é um monólito modular. A captura fica em `transmissor/`, porque o diagrama a coloca no computador do professor |
 | U04 | Se houver banco, usar o PostgreSQL instalado e poder criar um schema | Persistência no banco local, schema `edustream`; credencial somente em configuração local |
 
 ## 2. Atores e permissões
@@ -49,14 +49,14 @@ Somente professor e aluno aparecem na imagem. Visitante e operador são papéis 
 
 | ID | Origem | Especificação e precondições | Critério de aceitação |
 |---|---|---|---|
-| RF01 | D02, D07 + A | O professor deve iniciar a transmissão de uma sala sua, previamente criada e não encerrada, quando não houver outra captura ativa | Acionar início com fonte válida prepara a pipeline; o retorno de sucesso apresenta estado `live` e playlist disponível |
-| RF02 | D02, D07 + A | O professor deve encerrar sua transmissão ativa | Processo de captura termina, aula passa a `ended`, presença é removida e novas solicitações de mídia recebem 404; o cliente atualiza o estado na próxima consulta |
-| RF03 | D03, D05 + A | O sistema deve capturar vídeo da webcam padrão do computador que executa o backend, usando `ksvideosrc` | Em ambiente com webcam compatível, modo `camera` produz vídeo da câmera. Implementado, pendente de teste físico |
-| RF04 | D03, D04 + A | O sistema deve capturar áudio da entrada padrão do mesmo computador, usando `wasapisrc` | Em ambiente com microfone compatível, modo `camera` inclui áudio capturado. Implementado, pendente de teste físico |
-| RF05 | D06, D08 + I | A pipeline GStreamer deve transformar as fontes de áudio/vídeo em uma saída multimídia reproduzível | Playlist e segmentos gerados contêm vídeo H.264 e áudio AAC |
-| RF06 | D08–D10 + A | O backend deve disponibilizar a mídia pela rede; a escolha desta versão é HLS sobre HTTP com sessão autenticada | Um cliente autenticado obtém playlist e segmentos da aula ativa; sessão ausente e chave inválida não permitem acesso |
+| RF01 | D01, D02, D07 + A | O professor deve iniciar a aula na Aplicação EduStream Transmissor, executada no seu computador, para uma sala sua previamente criada e não encerrada | Clicar “Iniciar aula” sinaliza o servidor (`start`), que abre a ingestão e responde porta/senha; o transmissor inicia a pipeline local; a aula passa a `starting` e, quando a mídia chega, a `live` |
+| RF02 | D02, D07 + A | O professor deve encerrar a aula no Transmissor | “Encerrar aula” sinaliza `stop`; a aula passa a `ended`, a ingestão e a pipeline local terminam, a presença é removida e novas solicitações de mídia recebem 404 |
+| RF03 | D03, D05 + A | O transmissor deve capturar vídeo da webcam do computador do professor (`mfvideosrc`), escolhida na lista de dispositivos ou a padrão do sistema | Fonte “Webcam e microfone” produz vídeo da câmera. A lista de webcams foi verificada; a imagem da câmera física não foi validada automaticamente |
+| RF04 | D03, D04 + A | O transmissor deve capturar áudio do microfone do computador do professor (`wasapi2src`), escolhido na lista ou o padrão | A mesma fonte inclui o áudio do microfone; dispositivos *loopback* (alto-falantes) não são listados. Áudio físico pendente de validação |
+| RF05 | D06, D08 + I | A pipeline GStreamer do transmissor deve codificar áudio/vídeo e enviar o fluxo multimídia ao serviço de streaming | H.264 + AAC multiplexados em MPEG-TS, enviados por SRT criptografado ao servidor; o servidor gera playlist e segmentos HLS sem recodificar |
+| RF06 | D08–D10 + A | O servidor de sinalização/streaming deve receber o fluxo e disponibilizá-lo pela rede; nesta versão, ingestão SRT e distribuição HLS sobre HTTP com sessão autenticada | Um cliente autenticado obtém playlist e segmentos da aula `live`; sessão ausente e chave inválida não permitem acesso; só o transmissor com a senha da tentativa publica mídia |
 | RF07 | D11, D12 + A | O aluno deve acessar uma sala pelo catálogo ou endereço da aula, após autenticação | Abrir o cartão ou `/#/aula/:id` apresenta a sala correspondente; aula inexistente apresenta erro |
-| RF08 | D13 + I/A | O cliente deve reproduzir áudio e vídeo da aula ativa | Em navegador compatível, o vídeo avança no player; o usuário pode ativar som e usar controles nativos. Sem transmissão, aparece uma tela de espera ou encerramento |
+| RF08 | D13 + I/A | O cliente deve reproduzir áudio e vídeo da aula ativa | Em navegador compatível, o vídeo avança no player; o usuário pode ativar som e usar controles nativos. Sem transmissão, aparece tela de espera, de “começando”, de interrupção ou de encerramento |
 
 ### 3.2 Funcionalidades inferidas ou acrescentadas
 
@@ -73,13 +73,13 @@ Somente professor e aluno aparecem na imagem. Visitante e operador são papéis 
 | RF17 | A | Reconhecer sessão existente e exigir nova autenticação após expiração | Recarregar página com sessão válida mantém o usuário; token ausente, inválido ou vencido recebe 401 |
 | RF18 | A | Permitir sair da conta | Logout remove a sessão do banco e expira o cookie; a mesma sessão deixa de acessar rotas protegidas |
 | RF19 | A | Compartilhar endereço da aula | Botão tenta copiar URL atual e confirma a cópia; se o navegador impedir, orienta copiar pela barra de endereços |
-| RF20 | A | Oferecer mídia sintética para demonstração sem dispositivos físicos | Fonte `test` gera bola em movimento e tom de áudio, usando a mesma cadeia de codificação e distribuição |
-| RF21 | I + A | Informar indisponibilidade, conflito ou falha de inicialização | Fonte inválida recebe 400, outra captura ativa recebe 409, GStreamer ausente ou captura sem playlist recebe 503; a interface apresenta a mensagem |
-| RF22 | I + A | Reconciliar transmissão interrompida com o estado persistido | Ao detectar processo morto em consulta de saúde/estado ou controle, marcar `failed`; ao iniciar o backend, aulas remanescentes em `live` tornam-se `failed` |
-| RF23 | I + A | Oferecer recuperação manual quando possível | Professor pode tentar iniciar novamente aula `failed`; em erro fatal reportado pelo hls.js, o aluno dispõe de “Reconectar”, que recria o player |
+| RF20 | A | Oferecer mídia sintética no transmissor para demonstração e testes sem dispositivos físicos | Fonte “Sinal de teste” gera bola em movimento e tom de áudio, usando a mesma cadeia de codificação, ingestão e distribuição |
+| RF21 | I + A | Informar indisponibilidade, conflito ou falha de inicialização | Fonte inválida recebe 400; aula `live`/`ended` recebe 409; GStreamer ausente, porta de ingestão indisponível ou limite de aulas simultâneas recebe 503; falha da pipeline local aparece no Transmissor com o erro do GStreamer |
+| RF22 | I + A | Reconciliar transmissão interrompida com o estado persistido | O monitor do servidor marca `failed` quando a ingestão termina, quando nenhuma mídia chega em 30 s ou quando o fluxo para por 10 s; ao iniciar o servidor, aulas `starting`/`live` remanescentes tornam-se `failed`; o Transmissor reflete o estado e para sua pipeline |
+| RF23 | I + A | Oferecer recuperação manual quando possível | No Transmissor, “Tentar novamente” reinicia uma aula `failed`; em erro fatal reportado pelo hls.js, o aluno dispõe de “Reconectar”, que recria o player |
 | RF24 | A | Calcular participantes ativos por sinal periódico da sala | Usuário autenticado não proprietário sinaliza presença; repetição do mesmo usuário não duplica a contagem; registros sem atualização há 35 segundos deixam de contar |
 | RF25 | A | Permitir chat textual durante a aula e consulta das mensagens | Texto válido em aula `live` é persistido com autor/data e aparece nas consultas; enviar fora de `live` recebe 409; leitura retorna as últimas 100 mensagens em ordem cronológica por ID |
-| RF26 | A | Expor diagnóstico básico do backend e da transmissão | `/api/health` informa conexão com banco, existência do executável de captura, fonte suportada e ID ativo; a interface apresenta aviso se faltar GStreamer |
+| RF26 | A | Expor diagnóstico básico do servidor e do transmissor | `/api/health` informa banco, GStreamer do servidor, protocolos (SRT/HLS), aulas com ingestão ativa e capacidade; `/local/state` informa GStreamer, fase e log da captura no transmissor |
 | RF27 | I + A | Apresentar feedback de ações, carregamento e conexão | Formulários indicam espera e erros; ações em execução têm controles desabilitados; consultas periódicas renovam estados e mostram falha de comunicação |
 
 ## 4. Requisitos não funcionais e restrições
@@ -88,31 +88,31 @@ A imagem permite inferir preocupações com continuidade, sincronização e comu
 
 | ID | Origem | Categoria e especificação adotada | Verificação e limite |
 |---|---|---|---|
-| RNF01 | U03 | Arquitetura: monólito modular, `front/` e `back/`, um executável hospedando API, estáticos e mídia | Inspeção de módulos e execução compilada; GStreamer continua como processo filho |
+| RNF01 | U03 + D | Arquitetura: servidor em monólito modular (`back/`), cliente em `front/` e transmissor em `transmissor/` no computador do professor | Inspeção de módulos e execução compilada; GStreamer é processo filho no servidor e no transmissor |
 | RNF02 | U01 + A | Tecnologia: backend em C++17, HTTP com cpp-httplib e serialização nlohmann/json | Build nativo. Bibliotecas são decisões, não requisitos do desenho |
 | RNF03 | U02 + A | Interface: React com Vite; navegador do aluno sem instalação de cliente nativo | Build e teste Chrome; Node.js é ferramenta de desenvolvimento/build, não servidor de negócio |
 | RNF04 | U04 + A | Persistência: PostgreSQL local, schema `edustream`, acesso libpq | Criação de tabelas e persistência verificáveis no banco; não há banco embutido alternativo |
 | RNF05 | I de D04–D06/D13 | Sincronização: preservar a temporização de áudio e vídeo ao codificar, multiplexar e reproduzir | Usa mecanismos do GStreamer/HLS. Não foi estabelecida ou medida tolerância de sincronismo em milissegundos |
-| RNF06 | I de D10/D13 + A | Temporalidade: mídia ao vivo com segmentos-alvo de 2 s e buffer do cliente | HLS trabalha com atraso de alguns segundos; não há garantia de latência máxima nem baixa latência subsegundo |
-| RNF07 | I/A | Compatibilidade de mídia: H.264 + AAC em MPEG-TS, 1280×720 a 30 fps, formato bruto I420 | Validado com fonte sintética e Chrome. Perfil Constrained Baseline foi observado, não configurado como promessa para qualquer ambiente |
-| RNF08 | A | Recursos: uma captura simultânea; playlist com até 6 entradas e retenção-alvo de 12 arquivos de segmento | Segunda tentativa concorrente é rejeitada. Não equivale a limite total de disco nem capacidade de espectadores aferida |
-| RNF09 | I/A | Recuperação: detectar captura terminada e invalidar estado `live` após reinício | Inspeção do ciclo de vida. Não há supervisor de reinício, alta disponibilidade ou retomada automática da aula |
+| RNF06 | I de D10/D13 + A | Temporalidade: contribuição SRT com latência configurada de 200 ms; distribuição HLS com segmentos-alvo de 2 s e buffer do cliente | Atraso total de alguns segundos; não há garantia de latência máxima nem baixa latência subsegundo |
+| RNF07 | I/A | Compatibilidade de mídia: H.264 + AAC (48 kHz estéreo) em MPEG-TS, 1280×720 a 30 fps, proporção de pixel 1:1 | Validado com fonte sintética e Chrome. Perfil Constrained Baseline foi observado, não configurado como promessa para qualquer ambiente |
+| RNF08 | A | Recursos: até `SRT_PORTS` (padrão 10) ingestões simultâneas no servidor e uma captura por transmissor; playlist com até 6 entradas e retenção-alvo de 12 segmentos | Excesso recebe 503. Não equivale a capacidade de CPU, banda ou espectadores aferida |
+| RNF09 | I/A | Recuperação: detectar transmissor ausente/caído e invalidar estado após reinício | Monitor de 500 ms no servidor; teste automatizado derruba a pipeline do transmissor. Não há retomada automática nem alta disponibilidade |
 | RNF10 | A | Proteção de senha: bcrypt via pgcrypto, custo 10; não persistir senha em texto puro | Inspecionar `password_hash` e autenticação; não há recuperação de senha nem MFA |
 | RNF11 | A | Sessão: token aleatório de 32 bytes, hash SHA-256 no banco, validade fixa de 12 h; cookie HttpOnly/SameSite=Strict | Sessão e logout testados; expiração não foi testada aguardando 12 h. Sem renovação deslizante |
 | RNF12 | I/A | Autorização: validar perfil/propriedade no servidor e sessão nas rotas de mídia | Testes de aluno, outro professor e acesso anônimo; não há matrícula privada por turma |
 | RNF13 | A | Validação e abuso: SQL parametrizado, campos limitados, payload máximo de 16.384 bytes e limite agregado de 20 tentativas de login/cadastro por IP por minuto | Origem externa e entradas inválidas testadas; rate limit está em memória por processo e não cobre todos os endpoints |
 | RNF14 | A | Transporte web: mesma origem; rejeitar Origin divergente em POST; cabeçalhos nosniff, DENY, same-origin e no-store em API/mídia | HTTP no ambiente local; HTTPS não implementado no executável. `COOKIE_SECURE=true` depende de implantação HTTPS externa |
-| RNF15 | I/A | Ciclo de processos: GStreamer sem janela, associado a Job Object com kill-on-close | Código gerencia liberação/encerramento; não deixa captura deliberadamente independente do servidor |
+| RNF15 | I/A | Ciclo de processos: GStreamer sem janela, argumentos citados sem shell, apenas o log herdado, Job Object com kill-on-close | Vale para servidor e transmissor; nenhuma captura sobrevive ao processo pai |
 | RNF16 | A | Integridade: chaves estrangeiras, unicidade de e-mail, estados/perfis limitados e migration inicial transacional/idempotente | Inspeção do SQL e testes de persistência. Não há backup/restauração automatizados nem transação abrangendo todo fluxo de criação de sessão |
-| RNF17 | A | Concorrência: 12 workers HTTP, uma conexão PostgreSQL protegida por mutex, exclusão mútua no controle de captura | Evita uso concorrente da mesma conexão e dupla captura dentro do processo. Não é desenho para múltiplas instâncias simultâneas |
+| RNF17 | A | Concorrência: 12 workers HTTP, uma conexão PostgreSQL protegida por mutex, mutex no controle de ingestões e thread de monitoramento | Evita uso concorrente da mesma conexão e estados inconsistentes. Não é desenho para múltiplas instâncias do servidor |
 | RNF18 | A | Usabilidade: interface em português, estados vazios, mensagens e separação de controles por perfil | Teste de navegação; datas/horários exibidos na localidade pt-BR do navegador |
 | RNF19 | A | Responsividade: adaptar painel e sala a larguras menores | Ausência de transbordamento validada em 390×844; isso não certifica todos os dispositivos |
 | RNF20 | A | Acessibilidade inicial: labels, nomes de botões, regiões de aviso, foco visível e redução de movimento | Inspeção do código; conformidade WCAG, leitor de tela, contraste integral e foco do modal não foram auditados |
 | RNF21 | I/A | Observabilidade: logs do servidor e de cada pipeline, mensagens de erro e endpoint de saúde | Arquivos consultáveis localmente; sem métricas históricas, monitoramento externo ou trilha de auditoria de usuário |
 | RNF22 | U03/U04 + A | Implantação/configuração: scripts PowerShell, `.env` fora do Git, artefatos e ferramentas locais; porta padrão 8080 | Scripts usados no ambiente. Sistema operacional deve permitir rede e dispositivos; não há instalador de produto completo |
 | RNF23 | U03 + A | Manutenibilidade: responsabilidades separadas, formatação e dependências identificadas; player carregado sob demanda | Inspeção de estrutura e build. Implementação compacta sem framework de injeção ou fronteiras de módulos impostas pelo compilador |
-| RNF24 | A | Testabilidade: permitir testes de API e navegador com mídia sintética sem abrir dispositivos reais | Cinco testes de integração e um fluxo E2E registrados em `VALIDACAO.md`; não equivalem a cobertura exaustiva |
-| RNF25 | A, condicionada ao ambiente | Plataforma: backend/captura específicos para Windows x64; PostgreSQL 17 e toolchain local preparados | Validado no ambiente entregue; outros sistemas operacionais e navegadores não estão homologados |
+| RNF24 | A | Testabilidade: testes de pipeline, API e navegador com mídia sintética, sem abrir dispositivos reais | `pipeline-smoke`, sete testes de integração e um fluxo E2E registrados em `VALIDACAO.md`; não equivalem a cobertura exaustiva |
+| RNF25 | A, condicionada ao ambiente | Plataforma: servidor e transmissor para Windows x64 com GStreamer 1.28 (SRT, x264, AAC, Media Foundation, WASAPI2); PostgreSQL 17 no servidor | Outros sistemas operacionais e navegadores não estão homologados |
 
 ## 5. Regras de negócio
 
@@ -120,19 +120,19 @@ A imagem permite inferir preocupações com continuidade, sincronização e comu
 |---|---|---|
 | RN01 | Somente perfil `teacher` cria aulas | RF09, RF10 |
 | RN02 | Somente o professor vinculado em `teacher_id` inicia/encerra uma aula | RF01, RF02, RF09 |
-| RN03 | Cada instância deve manter no máximo uma captura ativa | RF01, RF21, RNF08 |
-| RN04 | A aula só passa a `live` após a primeira playlist ter conteúdo suficiente; o início espera até aproximadamente 20 s | RF01, RF05, RF21 |
+| RN03 | Cada transmissor mantém no máximo uma captura; o servidor aceita até `SRT_PORTS` aulas ao vivo simultâneas, uma ingestão por aula | RF01, RF21, RNF08 |
+| RN04 | A aula só passa a `live` quando a primeira playlist HLS é gravada pela ingestão; até lá fica `starting` (limite de 30 s) | RF01, RF05, RF21 |
 | RN05 | Aula `ended` não é reiniciável; deve ser criada outra sala | RF02, RF10, RF14 |
-| RN06 | Aula `failed` admite nova tentativa manual; erros de validação ou GStreamer ausente podem apenas rejeitar a ação sem mudar o estado | RF21–RF23 |
+| RN06 | Aula `failed` ou `starting` admite nova tentativa (que substitui a anterior); `live` precisa ser encerrada antes; erros de validação apenas rejeitam a ação | RF21–RF23 |
 | RN07 | Mídia é servida somente para aula `live`, sessão válida e chave correspondente à tentativa atual | RF06, RNF12 |
 | RN08 | Chat aceita envio somente ao vivo; leitura permanece disponível após encerramento | RF14, RF25 |
 | RN09 | Presença é por usuário e aula, sem duplicação por abas; proprietário é excluído da contagem | RF24 |
 | RN10 | Qualquer usuário autenticado pode visualizar salas; conhecer o link não substitui autenticação | RF07, RF09, RF19 |
 | RN11 | E-mail é convertido para minúsculas e deve ser único; papel é escolhido no cadastro | RF15, RF16 |
 | RN12 | Histórico contém metadados/chat, sem replay de gravação | RF14 |
-| RN13 | Câmera/microfone são os padrões do host do backend; não são os dispositivos de um navegador remoto | RF03, RF04 |
-| RN14 | Fechar aba ou sair da conta não encerra a pipeline; use “Encerrar aula” ou pare o backend | RF02, RF18 |
-| RN15 | Fonte é escolhida antes do início; interface não permite trocá-la durante `live` | RF01, RF20 |
+| RN13 | Webcam e microfone são os do computador onde o Transmissor executa (o do professor), nunca os do servidor | RF03, RF04 |
+| RN14 | Fechar a página do Transmissor não encerra a aula; fechar o executável do Transmissor interrompe o fluxo e o servidor marca `failed` em até ~10 s. Use “Encerrar aula” | RF02, RF22 |
+| RN15 | Fonte e dispositivos são escolhidos antes do início; não podem ser trocados durante a transmissão | RF01, RF20 |
 
 **Precisão sobre presença:** a interface chama o indicador de alunos presentes, mas o backend conta qualquer usuário autenticado não proprietário que envie heartbeat, inclusive outro professor. Não é chamada escolar nem prova de que o participante está assistindo ao vídeo.
 
@@ -141,18 +141,19 @@ A imagem permite inferir preocupações com continuidade, sincronização e comu
 | Estado atual | Evento | Resultado |
 |---|---|---|
 | inexistente | Criar sala válida | `ready` |
-| `ready` ou `failed` | Início autorizado, fonte válida e playlist pronta | `live`; registra fonte, chave e início; limpa erro/término anteriores |
-| `ready` ou `failed` | Processo iniciou, mas terminou ou não produziu playlist no prazo | `failed`; registra fonte e mensagem de diagnóstico |
-| qualquer estado | Falha anterior à preparação: fonte inválida, sem permissão, captura ocupada ou executável ausente | Requisição rejeitada; pode preservar o estado anterior |
-| `live` | Encerramento pelo proprietário | `ended`; registra término e remove presença |
-| `live` | Captura morre e uma operação executa reconciliação | `failed`; registra término e erro |
-| `live` persistido | Backend reinicia | `failed`; registra interrupção e término |
-| `ended` | Tentativa de reinício | Rejeição 409; permanece `ended` |
+| `ready`, `starting` ou `failed` | Transmissor do proprietário sinaliza início com fonte válida | `starting`; nova ingestão, porta, senha e `stream_key`; limpa erro/término anteriores |
+| `starting` | Primeira playlist HLS gravada pela ingestão | `live`; registra o início |
+| `starting` | Nenhuma mídia em 30 s ou ingestão terminou | `failed` com diagnóstico |
+| qualquer estado | Fonte inválida, sem permissão, GStreamer ausente, porta indisponível ou limite atingido | Requisição rejeitada; estado preservado |
+| `starting`, `live` ou `failed` | Encerramento pelo proprietário (Transmissor) | `ended`; registra término e remove presença |
+| `live` | Fluxo parado por 10 s ou ingestão terminou | `failed`; registra término e erro |
+| `starting`/`live` persistido | Servidor reinicia | `failed`; registra interrupção |
+| `live` ou `ended` | Tentativa de início | Rejeição 409 |
 
 ## 7. Itens fora do escopo e pendentes
 
-Não implementados: gravação/replay, transmissão de tela, upload de vídeos, envio de webcam pelo navegador, vídeo bidirecional, chamadas com múltiplos professores, matrículas/turmas privadas, agenda, notificações, recuperação/alteração de senha, edição/exclusão de aula, moderação de chat, anexos, legendas, seleção individual de dispositivos, ajuste de qualidade, bitrate adaptativo, exportação de frequência e painel administrativo.
+Não implementados: gravação/replay, transmissão de tela, upload de vídeos, captura da webcam pelo navegador (a captura usa o Transmissor nativo), vídeo bidirecional, chamadas com múltiplos professores, matrículas/turmas privadas, agenda, notificações, recuperação/alteração de senha, edição/exclusão de aula, moderação de chat, anexos, legendas, pré-visualização local da câmera, ajuste de qualidade, bitrate adaptativo, exportação de frequência e painel administrativo.
 
-Não definidos nem aferidos: número máximo de alunos, throughput, uso máximo de CPU/RAM, duração suportada, SLA de disponibilidade, RPO/RTO, tolerância de sincronismo e limite garantido de latência. Também permanecem pendentes validação física de captura, testes pela rede externa, carga e acessibilidade completa.
+Não definidos nem aferidos: número máximo de alunos, throughput, uso máximo de CPU/RAM, duração suportada, SLA de disponibilidade, RPO/RTO, tolerância de sincronismo e limite garantido de latência. Também permanecem pendentes validação física de imagem/áudio da captura, testes entre computadores distintos, pela rede externa, carga e acessibilidade completa.
 
 Essas ausências são limites explícitos desta versão; não devem ser apresentados como requisitos originais descumpridos, pois a imagem não os estabelece.

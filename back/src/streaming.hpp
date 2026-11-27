@@ -1,162 +1,198 @@
 #pragma once
+// Servidor de Sinalizacao/Streaming.
+// The professor's transmitter (Aplicacao EduStream Transmissor) asks this server to
+// start a lesson; the server answers with the SRT ingest endpoint and a one-time
+// passphrase (signaling). The transmitter's GStreamer pipeline pushes the encoded
+// multimedia flow (MPEG-TS: H.264 + AAC) over SRT. For each live lesson this server
+// runs a supervised GStreamer ingest that repackages the flow into HLS, without
+// re-encoding, and distributes it to the students over HTTP.
 #include "auth.hpp"
 #include "lessons.hpp"
+#include "pipelines.hpp"
+#include <atomic>
 #include <chrono>
-#include <filesystem>
+#include <condition_variable>
+#include <iostream>
+#include <map>
+#include <memory>
 #include <thread>
 namespace edu {
-namespace fs = std::filesystem;
-// One physical capture device / one pipeline on the professor's computer.
-// The job object guarantees that the child stops even if the server crashes.
+using Clock = std::chrono::steady_clock;
+
 class Streaming {
+    struct Ingest {
+        std::string key, passphrase, source;
+        int port = 0;
+        fs::path dir;
+        ChildProcess process;
+        Clock::time_point created = Clock::now(), lastMedia = Clock::now();
+        fs::file_time_type lastWrite{};
+        bool live = false;
+    };
     Database &db_;
     Lessons &lessons_;
-    HANDLE process_ = nullptr, job_ = nullptr;
-    std::string active_;
+    std::map<std::string, std::unique_ptr<Ingest>> ingests_;
     std::mutex mutex_;
-    void release() {
-        if (job_) {
-            CloseHandle(job_);
-            job_ = nullptr;
+    std::condition_variable wake_;
+    std::thread monitor_;
+    bool stopping_ = false;
+    int firstPort_, portCount_, connectSeconds_, staleSeconds_, latencyMs_;
+
+    void fail(const std::string &id, const std::string &message) {
+        auto it = ingests_.find(id);
+        if (it != ingests_.end()) {
+            it->second->process.terminate();
+            ingests_.erase(it);
         }
-        if (process_) {
-            WaitForSingleObject(process_, 3000);
-            CloseHandle(process_);
-            process_ = nullptr;
-        }
-        active_.clear();
+        db_.query("UPDATE edustream.lessons SET status='failed',ended_at=now(),error=$2 WHERE id=$1::bigint "
+                  "AND status IN ('starting','live')",
+                  {id, message});
+        db_.query("DELETE FROM edustream.attendance WHERE lesson_id=$1::bigint", {id});
     }
-    bool alive() { return process_ && WaitForSingleObject(process_, 0) == WAIT_TIMEOUT; }
+    // Promotes 'starting' to 'live' when the first HLS playlist exists and detects
+    // a transmitter that stopped sending media (crash, network loss, closed app).
     void reconcile() {
-        if (!active_.empty() && !alive()) {
-            db_.query("UPDATE edustream.lessons SET status='failed',ended_at=now(),error='A captura foi "
-                      "interrompida. Consulte o log do GStreamer.' WHERE id=$1::bigint",
-                      {active_});
-            release();
+        std::vector<std::pair<std::string, std::string>> failures;
+        auto now = Clock::now();
+        for (auto &[id, ingest] : ingests_) {
+            auto playlist = ingest->dir / "index.m3u8";
+            std::error_code ec;
+            auto size = fs::file_size(playlist, ec);
+            auto written = ec ? fs::file_time_type{} : fs::last_write_time(playlist, ec);
+            if (!ec && size > 20 && written != ingest->lastWrite) {
+                ingest->lastWrite = written;
+                ingest->lastMedia = now;
+            }
+            if (!ingest->process.alive()) {
+                failures.push_back({id, ingest->live ? "A conexao com o transmissor do professor foi encerrada."
+                                                     : "O servidor nao conseguiu receber o fluxo multimidia. Log: "
+                                                       "back/runtime/" +
+                                                           ingest->key + "/ingest.log"});
+            } else if (!ingest->live && !ec && size > 20) {
+                db_.query("UPDATE edustream.lessons SET status='live',started_at=now(),error=NULL WHERE "
+                          "id=$1::bigint AND status='starting'",
+                          {id});
+                ingest->live = true;
+            } else if (!ingest->live && now - ingest->created > std::chrono::seconds(connectSeconds_)) {
+                failures.push_back({id, "O transmissor nao enviou audio/video em " +
+                                            std::to_string(connectSeconds_) +
+                                            " segundos. Verifique a rede e a porta UDP " +
+                                            std::to_string(ingest->port) + "."});
+            } else if (ingest->live && now - ingest->lastMedia > std::chrono::seconds(staleSeconds_)) {
+                failures.push_back({id, "Transmissao interrompida: o transmissor deixou de enviar midia."});
+            }
         }
+        for (auto &[id, message] : failures)
+            fail(id, message);
+    }
+    int freePort() {
+        for (int port = firstPort_; port < firstPort_ + portCount_; port++) {
+            bool used = false;
+            for (auto &[id, ingest] : ingests_)
+                used = used || ingest->port == port;
+            if (!used)
+                return port;
+        }
+        return 0;
     }
 
   public:
-    explicit Streaming(Database &db, Lessons &lessons) : db_(db), lessons_(lessons) {
+    Streaming(Database &db, Lessons &lessons)
+        : db_(db), lessons_(lessons), firstPort_(std::stoi(env("SRT_PORT", "9000"))),
+          portCount_(std::stoi(env("SRT_PORTS", "10"))),
+          connectSeconds_(std::stoi(env("INGEST_CONNECT_TIMEOUT", "30"))),
+          staleSeconds_(std::stoi(env("INGEST_STALE_TIMEOUT", "10"))),
+          latencyMs_(std::stoi(env("SRT_LATENCY", "200"))) {
         db_.query("UPDATE edustream.lessons SET status='failed',ended_at=now(),error='Servidor reiniciado "
-                  "durante a transmissao.' WHERE status='live'");
+                  "durante a transmissao.' WHERE status IN ('starting','live')");
+        monitor_ = std::thread([this] {
+            std::unique_lock<std::mutex> lock(mutex_);
+            while (!stopping_) {
+                wake_.wait_for(lock, std::chrono::milliseconds(500));
+                try {
+                    reconcile();
+                } catch (const std::exception &e) {
+                    std::cerr << "Monitor de transmissao: " << e.what() << std::endl;
+                }
+            }
+        });
     }
-    ~Streaming() { release(); }
-    std::string binary() { return env("GSTREAMER_BIN") + "/gst-launch-1.0.exe"; }
+    ~Streaming() {
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            stopping_ = true;
+            ingests_.clear();
+        }
+        wake_.notify_all();
+        if (monitor_.joinable())
+            monitor_.join();
+    }
     json health() {
         std::lock_guard<std::mutex> guard(mutex_);
-        reconcile();
-        return {{"available", fs::exists(binary())},
-                {"active_lesson", active_},
-                {"transport", "HLS"},
-                {"sources", json::array({"test", "camera"})}};
+        json active = json::array();
+        for (auto &[id, ingest] : ingests_)
+            active.push_back(id);
+        return {{"available", fs::exists(gstTool("gst-launch-1.0"))},
+                {"ingest", "SRT"},
+                {"distribution", "HLS"},
+                {"active_lessons", active},
+                {"capacity", portCount_}};
     }
+    // Signaling: the owner's transmitter asks to start the lesson and receives
+    // the ingest endpoint. The lesson becomes 'live' when media arrives.
     json start(const std::string &id, const json &user, const std::string &source) {
         std::lock_guard<std::mutex> guard(mutex_);
         reconcile();
         auto lesson = lessons_.get(id);
         lessons_.own(lesson, user);
-        if (source != "test" && source != "camera")
+        if (source != "camera" && source != "test")
             throw ApiError(400, "Fonte invalida.");
-        if (!active_.empty())
-            throw ApiError(409, "Ja existe uma transmissao ativa neste computador. Encerre-a primeiro.");
         if (lesson["status"] == "ended")
             throw ApiError(409, "Esta aula ja foi encerrada. Crie uma nova aula.");
-        if (!fs::exists(binary()))
-            throw ApiError(503, "GStreamer nao encontrado. Configure GSTREAMER_BIN no back/.env.");
-        auto key = randomToken();
-        auto dir = fs::absolute(fs::path("runtime") / key);
-        fs::create_directories(dir);
-        std::string pipeline = source == "test" ? "videotestsrc is-live=true pattern=ball" : "ksvideosrc";
-        pipeline += " ! videoconvert ! videoscale ! videorate ! "
-                    "video/x-raw,format=I420,width=1280,height=720,framerate=30/1 ! x264enc tune=zerolatency "
-                    "speed-preset=ultrafast bitrate=1800 key-int-max=60 ! h264parse ! queue ! hls.video ";
-        pipeline += source == "test" ? "audiotestsrc is-live=true wave=sine volume=0.05" : "wasapisrc";
-        pipeline += " ! audioconvert ! audioresample ! avenc_aac bitrate=128000 ! aacparse ! queue ! "
-                    "hls.audio hlssink2 name=hls target-duration=2 playlist-length=6 max-files=12 ";
-        pipeline += "\"location=" + (dir / "segment%05d.ts").generic_string() +
-                    "\" \"playlist-location=" + (dir / "index.m3u8").generic_string() + "\"";
-        std::string command = "\"" + binary() + "\" -e " + pipeline;
-        SECURITY_ATTRIBUTES sa{sizeof(sa), nullptr, TRUE};
-        HANDLE log = CreateFileW((dir / "pipeline.log").wstring().c_str(), GENERIC_WRITE,
-                                 FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, CREATE_ALWAYS,
-                                 FILE_ATTRIBUTE_NORMAL, nullptr);
-        if (log == INVALID_HANDLE_VALUE)
-            throw std::runtime_error("Falha ao criar log");
-        STARTUPINFOA si{};
-        si.cb = sizeof(si);
-        si.dwFlags = STARTF_USESTDHANDLES;
-        si.hStdOutput = log;
-        si.hStdError = log;
-        si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
-        PROCESS_INFORMATION pi{};
-        job_ = CreateJobObjectW(nullptr, nullptr);
-        JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
-        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-        if (!job_ ||
-            !SetInformationJobObject(job_, JobObjectExtendedLimitInformation, &limits, sizeof(limits))) {
-            CloseHandle(log);
-            release();
-            throw std::runtime_error("Falha ao configurar processo de captura");
+        if (lesson["status"] == "live")
+            throw ApiError(409, "Esta aula ja esta ao vivo. Encerre-a antes de iniciar novamente.");
+        if (!fs::exists(gstTool("gst-launch-1.0")))
+            throw ApiError(503, "GStreamer nao encontrado no servidor. Configure GSTREAMER_BIN no back/.env.");
+        ingests_.erase(id); // a new attempt replaces a pending one ('starting')
+        int port = freePort();
+        if (!port)
+            throw ApiError(503, "Limite de transmissoes simultaneas atingido. Tente novamente em instantes.");
+        auto ingest = std::make_unique<Ingest>();
+        ingest->key = randomToken();
+        ingest->passphrase = randomToken().substr(0, 32);
+        ingest->port = port;
+        ingest->source = source;
+        ingest->dir = fs::absolute(fs::path("runtime") / ingest->key);
+        fs::create_directories(ingest->dir);
+        auto uri = srtUri("", port, "listener", ingest->passphrase, latencyMs_);
+        ingest->process.start(gstTool("gst-launch-1.0"), ingestPipeline(uri, ingest->dir), ingest->dir / "ingest.log");
+        if (ingest->process.wait(400)) {
+            auto log = tailFile(ingest->dir / "ingest.log", 600);
+            std::cerr << "Falha na ingestao SRT:\n" << log << std::endl;
+            throw ApiError(503, "O servidor nao conseguiu abrir a porta de ingestao " + std::to_string(port) +
+                                    ". Consulte back/runtime/" + ingest->key + "/ingest.log");
         }
-        BOOL ok = CreateProcessA(nullptr, command.data(), nullptr, nullptr, TRUE,
-                                 CREATE_NO_WINDOW | CREATE_SUSPENDED, nullptr, nullptr, &si, &pi);
-        CloseHandle(log);
-        if (!ok) {
-            release();
-            throw ApiError(503, "Nao foi possivel iniciar o GStreamer.");
-        }
-        process_ = pi.hProcess;
-        if (!AssignProcessToJobObject(job_, process_)) {
-            TerminateProcess(process_, 1);
-            CloseHandle(pi.hThread);
-            release();
-            throw std::runtime_error("Falha ao gerenciar captura");
-        }
-        ResumeThread(pi.hThread);
-        CloseHandle(pi.hThread);
-        bool ready = false;
-        for (int i = 0; i < 200; i++) {
-            if (!alive())
-                break;
-            if (fs::exists(dir / "index.m3u8") && fs::file_size(dir / "index.m3u8") > 20) {
-                ready = true;
-                break;
-            }
-            std::this_thread::sleep_for(std::chrono::milliseconds(100));
-        }
-        if (!ready) {
-            release();
-            db_.query(
-                "UPDATE edustream.lessons SET status='failed',error=$2,source=$3 WHERE id=$1::bigint",
-                {id,
-                 "Nao foi possivel capturar audio/video. Verifique dispositivos e plugins; log em runtime/" +
-                     key + "/pipeline.log",
-                 source});
-            throw ApiError(503, "A captura falhou. Verifique camera/microfone e os plugins do GStreamer. O "
-                                "log esta em back/runtime/" +
-                                    key + "/pipeline.log");
-        }
-        try {
-            db_.query("UPDATE edustream.lessons SET "
-                      "status='live',source=$2,stream_key=$3,started_at=now(),ended_at=NULL,error=NULL WHERE "
-                      "id=$1::bigint",
-                      {id, source, key});
-            active_ = id;
-        } catch (...) {
-            release();
-            throw;
-        }
-        return lessons_.get(id);
+        db_.query("UPDATE edustream.lessons SET status='starting',source=$2,stream_key=$3,started_at=NULL,"
+                  "ended_at=NULL,error=NULL WHERE id=$1::bigint",
+                  {id, source, ingest->key});
+        json ingestInfo = {{"protocol", "srt"},
+                           {"port", port},
+                           {"passphrase", ingest->passphrase},
+                           {"pbkeylen", 16},
+                           {"latency", latencyMs_},
+                           {"timeout", connectSeconds_}};
+        ingests_[id] = std::move(ingest);
+        return {{"lesson", lessons_.get(id)}, {"ingest", ingestInfo}};
     }
+    // Signaling: the owner's transmitter ends the lesson.
     json stop(const std::string &id, const json &user) {
         std::lock_guard<std::mutex> guard(mutex_);
-        reconcile();
         auto lesson = lessons_.get(id);
         lessons_.own(lesson, user);
-        if (active_ != id)
-            throw ApiError(409, "Esta aula nao esta transmitindo.");
-        release();
+        auto status = lesson["status"].get<std::string>();
+        if (status == "ready" || status == "ended")
+            throw ApiError(409, "Esta aula nao esta em andamento.");
+        ingests_.erase(id);
         db_.query("UPDATE edustream.lessons SET status='ended',ended_at=now() WHERE id=$1::bigint", {id});
         db_.query("DELETE FROM edustream.attendance WHERE lesson_id=$1::bigint", {id});
         return lessons_.get(id);

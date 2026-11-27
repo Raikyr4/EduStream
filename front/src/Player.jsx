@@ -81,12 +81,20 @@ export default function Player({ lesson, muted = false }) {
           <h2>
             {lesson.status === "ended"
               ? "Esta aula foi encerrada"
-              : "Tudo pronto para aprender."}
+              : lesson.status === "starting"
+                ? "A aula está começando…"
+                : lesson.status === "failed"
+                  ? "A transmissão foi interrompida"
+                  : "Tudo pronto para aprender."}
           </h2>
           <p>
             {lesson.status === "ended"
               ? "Obrigado por participar. Nos vemos na próxima aula!"
-              : "A transmissão aparecerá aqui quando o professor iniciar."}
+              : lesson.status === "starting"
+                ? "O transmissor do professor está enviando o fluxo ao servidor."
+                : lesson.status === "failed"
+                  ? "Aguarde: o professor pode retomar a aula pelo transmissor."
+                  : "A transmissão aparecerá aqui quando o professor iniciar."}
           </p>
           <span>EDUSTREAM · SALA DE AULA</span>
         </div>

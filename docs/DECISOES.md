@@ -4,9 +4,9 @@ Origem e requisitos: [especificação](ESPECIFICACAO.md) e [requisitos](REQUISIT
 
 ## ADR01 — Monólito modular com frontend separado no código
 
-**Origem:** U03. **Relacionados:** RNF01, RNF23.
+**Origem:** U03 + D. **Relacionados:** RNF01, RNF23.
 
-**Contexto:** era necessário separar responsabilidades e manter o modelo de implantação solicitado. **Decisão:** organizar `back/` e `front/`; o executável C++ serve API, mídia e `front/dist` na mesma porta. **Justificativa:** permite desenvolver as camadas separadamente e executar o produto com um servidor de aplicação. **Consequências:** atualização do frontend requer build; backend e frontend compartilham implantação. PostgreSQL é uma dependência externa e GStreamer é um processo filho, não microserviços de negócio.
+**Contexto:** era necessário separar responsabilidades e manter o modelo de implantação solicitado, sem perder as fronteiras do diagrama. **Decisão:** organizar `back/` (Servidor de Sinalização/Streaming), `transmissor/` (Aplicação EduStream Transmissor) e `front/` (Cliente EduStream e página do Transmissor). O servidor é um monólito modular: um executável C++ serve API, sinalização, mídia HLS e `front/dist` na mesma porta. **Justificativa:** permite desenvolver as camadas separadamente e executar o serviço central com um único servidor de aplicação, enquanto a captura fica no computador do professor como exige o desenho. **Consequências:** atualização do frontend requer build; servidor e transmissor compartilham código C++ (`process.hpp`, `pipelines.hpp`). PostgreSQL é dependência externa e GStreamer é processo filho supervisionado, não microserviço de negócio.
 
 ## ADR02 — C++17, cpp-httplib, nlohmann/json e libpq
 
@@ -20,35 +20,35 @@ Origem e requisitos: [especificação](ESPECIFICACAO.md) e [requisitos](REQUISIT
 
 **Contexto:** era desejável um cliente acessível pelo navegador. **Decisão:** React com módulos de autenticação, painel, sala, criação e player; URL `/#/aula/:id`, sem biblioteca de roteamento. **Justificativa:** a navegação simples por hash evita configurar fallback de rotas no servidor de arquivos. **Consequências:** link pode ser copiado e preservado no login; não há páginas server-rendered nem suporte específico a indexação de salas. Vite com proxy é apenas o modo de desenvolvimento.
 
-## ADR04 — Reunir serviço de streaming e transmissor no host do professor
+## ADR04 — Transmissor no computador do professor e serviço de streaming separado
 
-**Origem:** D03/D08/D09 + U03 + A. **Relacionados:** RF03–RF07, RNF01, RN13.
+**Origem:** D02/D03/D07/D08/D09 + A. **Relacionados:** RF01–RF07, RNF01, RN13.
 
-**Contexto:** a imagem separa conceitualmente computador do professor e serviço de streaming. **Decisão:** manter as responsabilidades, mas executá-las no mesmo computador dentro da implantação do monólito. **Justificativa:** viabiliza a captura local controlada pelo C++ e a demonstração do fluxo inteiro sem provisionar servidor intermediário. **Consequências:** é uma simplificação de implantação do diagrama. Um professor acessando a interface de outro computador controla os dispositivos do servidor; o MVP não implementa ingestão remota de mídia do navegador.
+**Contexto:** a imagem separa o “Computador do Professor” (captura, pipeline e Aplicação EduStream Transmissor) do “Serviço de Streaming”, ligados pela seta “Fluxo multimídia”. A versão anterior reunia tudo no servidor: o navegador do professor pedia ao servidor que abrisse a câmera *do servidor*. **Decisão:** criar a **Aplicação EduStream Transmissor** (`transmissor/`, C++), executada no computador do professor. O professor inicia/encerra a aula nela; ela controla a pipeline GStreamer local (webcam + microfone) e envia o fluxo ao **Servidor de Sinalização/Streaming** (`back/`), que pode estar em outra máquina. **Justificativa:** reproduz as fronteiras e setas do desenho e permite que o professor transmita de qualquer computador da rede sem acesso ao servidor. **Consequências:** há dois executáveis; o professor executa o transmissor (com GStreamer) na sua máquina. O servidor continua precisando do GStreamer, apenas para reempacotar o fluxo recebido. Em uma demonstração local ambos podem rodar no mesmo computador.
 
-## ADR05 — Distribuir a mídia com HLS sobre HTTP
+## ADR05 — SRT para o fluxo multimídia e HLS para a distribuição
 
 **Origem:** I de D08–D13 + A. **Relacionados:** RF05, RF06, RF08, RNF06.
 
-**Contexto:** o desenho não escolhe HLS, WebRTC, RTMP ou RTSP. **Decisão:** GStreamer produz playlist e segmentos MPEG-TS; o C++ os entrega por HTTP. **Justificativa:** permite usar a mesma infraestrutura HTTP da aplicação e um player web compatível. **Consequências:** há buffer e atraso de alguns segundos; não existe negociação SDP/ICE, STUN/TURN nem sinalização WebRTC. A função de “sinalização” do desenho é interpretada como controle de estado via API. Não é solução de videoconferência bidirecional.
+**Contexto:** o desenho não escolhe protocolos. É preciso (a) levar o fluxo do transmissor ao serviço de streaming atravessando a rede e (b) entregá-lo a navegadores. **Decisão:** o transmissor multiplexa H.264 + AAC em MPEG-TS e envia por **SRT** (UDP, modo *caller*, criptografia AES-128 com senha de uso único). O servidor escuta numa porta SRT por aula (*listener*), demultiplexa e grava **HLS** (playlist + segmentos MPEG-TS de ~2 s) **sem recodificar**; o C++ entrega os arquivos por HTTP autenticado. **Justificativa:** SRT foi projetado para contribuição ao vivo pela rede com recuperação de perdas e é suportado nativamente pelo GStreamer; HLS reproduz em navegadores sem plugin. **Consequências:** atraso de alguns segundos (buffer HLS + latência SRT de 200 ms); portas UDP `SRT_PORT` a `SRT_PORT+SRT_PORTS-1` precisam estar liberadas no servidor. Não existe negociação SDP/ICE nem WebRTC: a “sinalização” do desenho é a troca de controle via API (início/encerramento, endpoint e senha de ingestão, estados da aula).
 
 ## ADR06 — Executar GStreamer como processo supervisionado
 
 **Origem:** D06/D07 + A. **Relacionados:** RF01, RF02, RF21–RF23, RNF15.
 
-**Contexto:** o backend precisa iniciar, observar e interromper a pipeline. **Decisão:** usar `gst-launch-1.0.exe` por `CreateProcess`, sem shell intermediário e sem janela; associar o processo a Windows Job Object. **Justificativa:** separa execução da pipeline do código HTTP e permite aproveitar o runtime instalado localmente. **Consequências:** backend depende de APIs Windows e da presença dos plugins. O encerramento fecha o Job Object e termina a captura; não finaliza uma gravação com EOS, apesar de o comando incluir `-e`. Não foi usada integração direta com a API C de GStreamer.
+**Contexto:** transmissor e servidor precisam iniciar, observar e interromper pipelines. **Decisão:** usar `gst-launch-1.0.exe` por `CreateProcessW`, sem shell e sem janela, com argumentos citados segundo as regras do Windows e valores de propriedades citados na sintaxe do GStreamer (`process.hpp`); somente o handle do log é herdado; o processo fica num Job Object *kill-on-close*. As pipelines são montadas num único módulo (`pipelines.hpp`) usado pelos dois executáveis e pelo teste `pipeline-smoke`. **Justificativa:** separa a execução da mídia do código HTTP, evita injeção de comandos por caminhos/nomes de dispositivos e garante que nenhuma captura sobreviva ao processo pai. **Consequências:** dependência de APIs Windows e dos plugins instalados. Encerrar termina o processo; não há finalização com EOS. Não foi usada a API C do GStreamer.
 
-## ADR07 — Dispositivos padrão e fonte sintética
+## ADR07 — Webcam e microfone escolhidos no transmissor; fonte sintética para testes
 
 **Origem:** D04/D05 + A. **Relacionados:** RF03, RF04, RF20, RN13, RN15.
 
-**Contexto:** demonstração e testes não deveriam depender da disponibilidade de webcam. **Decisão:** modos `camera` (`ksvideosrc`/`wasapisrc`) e `test` (`videotestsrc pattern=ball`/`audiotestsrc wave=sine volume=0.05`); interface inicia com `test` selecionado. **Justificativa:** exercita processamento e rede com mídia real gerada artificialmente, sem abrir dispositivos físicos. **Consequências:** não há seletor de câmera, microfone, ganho ou captura de tela. O áudio sintético é um tom contínuo; não representa conteúdo de uma aula gravada.
+**Contexto:** o desenho exige captura de vídeo da webcam e de áudio do microfone do professor; demonstrações e testes automatizados não deveriam depender de hardware. **Decisão:** o transmissor lista os dispositivos com `gst-device-monitor-1.0` (Media Foundation para vídeo, WASAPI2 para áudio, excluindo *loopback* de alto-falantes) e captura com `mfvideosrc`/`wasapi2src`, com opção “padrão do sistema”. A fonte **Webcam e microfone** é o padrão; **Sinal de teste** (`videotestsrc pattern=ball`/`audiotestsrc`) é opcional. A interface envia apenas o identificador do dispositivo; o caminho real nunca sai do transmissor. **Justificativa:** atende o desenho e mantém testes reproduzíveis. **Consequências:** não há captura de tela, ajuste de ganho ou pré-visualização local antes do início; o professor confere a imagem pela sala no EduStream.
 
 ## ADR08 — Perfil fixo de codificação e segmentação
 
 **Origem:** A. **Relacionados:** RF05, RNF06–RNF08.
 
-**Contexto:** os formatos de saída não são definidos na imagem. **Decisão:** vídeo I420, 1280×720, 30 fps; x264 `tune=zerolatency`, `speed-preset=ultrafast`, bitrate-alvo 1.800 kbit/s, intervalo máximo de keyframe 60 quadros; áudio AAC a 128.000 bit/s; HLS com segmento-alvo 2 s, 6 entradas e até 12 segmentos retidos pela pipeline. **Justificativa:** fornecer uma saída fixa reproduzível e privilegiar codificação rápida para o MVP. **Consequências:** não há múltiplas qualidades/ABR. Valores-alvo não são garantias de taxa ou duração exatas. 44,1 kHz e perfil H.264 Constrained Baseline foram observados na validação, mas não são caps explícitos de frequência/perfil no comando.
+**Contexto:** os formatos de saída não são definidos na imagem. **Decisão:** no transmissor, vídeo I420 1280×720 a 30 fps com proporção de pixel 1:1 (barras quando a câmera tem outra proporção); x264 `tune=zerolatency`, `speed-preset=ultrafast`, 1.800 kbit/s, keyframe a cada 60 quadros e SPS/PPS repetidos (`config-interval=-1`) para o servidor poder entrar no fluxo a qualquer momento; áudio 48 kHz estéreo, AAC 128 kbit/s. No servidor, HLS com segmento-alvo de 2 s, 6 entradas e até 12 segmentos. **Justificativa:** saída fixa, reproduzível e de codificação rápida no computador do professor. **Consequências:** não há múltiplas qualidades/ABR; valores-alvo não são garantias exatas.
 
 ## ADR09 — hls.js leve com fallback nativo
 
@@ -56,17 +56,17 @@ Origem e requisitos: [especificação](ESPECIFICACAO.md) e [requisitos](REQUISIT
 
 **Contexto:** o player precisa consumir HLS no navegador. **Decisão:** carregar `hls.js/light` sob demanda, com `liveSyncDurationCount=3` e `maxBufferLength=15`; tentar HLS nativo quando hls.js não é suportado; iniciar com som desativado. **Justificativa:** reduzir o JavaScript inicial e acomodar as políticas de autoplay. **Consequências:** o usuário ativa o som; controles completos dependem do navegador. A interface oferece reconexão para erros fatais de hls.js; o fallback nativo não possui a mesma instrumentação de falhas. Compatibilidade fora do Chrome não foi validada.
 
-## ADR10 — Uma captura e quatro estados de aula
+## ADR10 — Ingestões simultâneas e cinco estados de aula
 
 **Origem:** I/A. **Relacionados:** RF01, RF02, RF21–RF23, RN03–RN06.
 
-**Contexto:** múltiplas solicitações poderiam disputar os dispositivos e publicar estados inconsistentes. **Decisão:** serializar controle da captura com mutex e manter `ready`, `live`, `ended`, `failed`. Confirmar início após playlist com mais de 20 bytes, consultada a cada 100 ms por até 200 tentativas. **Justificativa:** não anunciar sucesso antes da preparação da mídia e evitar duas pipelines na instância. **Consequências:** iniciar bloqueia operações que disputam o mesmo mutex enquanto prepara a captura; não há fila de aulas. Aula encerrada exige nova sala; falha permite tentativa manual. O teste de prontidão não garante continuidade futura.
+**Contexto:** com a captura no computador de cada professor, o servidor pode receber várias aulas ao mesmo tempo; o início passou a ter duas etapas (sinalização e chegada da mídia). **Decisão:** estados `ready → starting → live → ended`, com `failed`. `start` abre a ingestão, devolve porta e senha e marca `starting`; a aula vira `live` quando a primeira playlist HLS é gravada. Uma porta SRT por aula ao vivo, até `SRT_PORTS` (padrão 10) simultâneas; cada transmissor mantém uma captura por vez. Operações de controle são serializadas por mutex. **Justificativa:** não anunciar “ao vivo” antes de existir mídia e permitir várias turmas. **Consequências:** novo `start` em `starting` substitui a tentativa pendente; `live` exige encerrar antes; aula `ended` exige nova sala. Capacidade real de CPU/banda não foi aferida.
 
-## ADR11 — Reconciliar falhas por consulta e reinício
+## ADR11 — Monitor de ingestão e reconciliação
 
 **Origem:** I/A. **Relacionados:** RF22, RF23, RNF09.
 
-**Contexto:** uma captura pode terminar inesperadamente e deixar `live` no banco. **Decisão:** verificar o processo em operações de saúde/controle; rotas de listagem/detalhe chamam a verificação. Na inicialização do servidor, marcar aulas `live` remanescentes como `failed`. **Justificativa:** refletir interrupções no catálogo e liberar nova tentativa. **Consequências:** não há watchdog autônomo; sem consultas, a reconciliação não é imediata. Não há retomada automática, e executar várias instâncias contra o mesmo schema conflita com essa estratégia.
+**Contexto:** o transmissor pode cair, perder a rede ou ser fechado sem encerrar a aula; o `srtsrc` do servidor não termina sozinho quando o transmissor some. **Decisão:** uma thread do servidor verifica cada ingestão a cada 500 ms: promove `starting → live` quando a playlist surge; marca `failed` se o processo de ingestão termina, se nenhuma mídia chega em `INGEST_CONNECT_TIMEOUT` (30 s) ou se a playlist deixa de ser atualizada por `INGEST_STALE_TIMEOUT` (10 s). Na inicialização do servidor, aulas `starting`/`live` remanescentes viram `failed`. O transmissor também consulta o servidor a cada 2 s e para sua pipeline se a aula falhar ou terminar. **Justificativa:** refletir interrupções no catálogo sem depender de consultas dos clientes e liberar nova tentativa. **Consequências:** há atraso de até ~10 s para detectar uma queda; não há retomada automática; várias instâncias do servidor contra o mesmo schema conflitam.
 
 ## ADR12 — PostgreSQL para dados e disco para mídia
 
@@ -126,10 +126,23 @@ Origem e requisitos: [especificação](ESPECIFICACAO.md) e [requisitos](REQUISIT
 
 **Origem:** U01/U03/U04 + A. **Relacionados:** RNF22, RNF25.
 
-**Contexto:** o compilador global encontrado era antigo, e o ambiente precisava de GStreamer. **Decisão:** LLVM-MinGW e bundle oficial de GStreamer em `.tools`, scripts de setup/build/start/stop e `.env` ignorado pelo Git; usar PostgreSQL já instalado. **Justificativa:** construir sem substituir o compilador global e manter o ambiente reproduzível. **Consequências:** setup depende de downloads e ferramentas prévias; build usa Node/npm e bibliotecas do PostgreSQL. Runtime padrão usa HTTP/8080 e `0.0.0.0`. A senha não é incluída nesta documentação; caminhos específicos podem exigir ajuste ao mover o projeto.
+**Contexto:** o compilador global encontrado era antigo, e o ambiente precisava de GStreamer. **Decisão:** LLVM-MinGW em `.tools`; GStreamer oficial instalado em `C:\Program Files\gstreamer` é reutilizado (detecção automática), com o bundle pip em `.tools` como alternativa. Scripts `setup`, `build`, `start` (servidor), `transmissor` (computador do professor) e `stop`; `back/.env` e `transmissor/.env` ignorados pelo Git; PostgreSQL já instalado. **Justificativa:** construir sem substituir o compilador global e manter o ambiente reproduzível. **Consequências:** setup depende de downloads; o servidor usa HTTP/8080 em `0.0.0.0` e UDP 9000+ para SRT; o transmissor escuta somente em `127.0.0.1:8090`.
 
-## ADR22 — Validar mídia sintética e registrar os limites
+## ADR22 — Validar o fluxo real e registrar os limites
 
 **Origem:** A. **Relacionados:** RF20, RNF24.
 
-**Contexto:** confirmar uma resposta HTTP não prova que a aula possa ser reproduzida. **Decisão:** testes reais de API/banco/HLS, E2E Chrome com sessões separadas e inspeção de segmento com `gst-discoverer`. **Justificativa:** verificar autorização, fluxo de mídia e experiência do usuário sem depender de captura física. **Consequências:** os testes deixam registros temporários que são removidos; logs/artefatos podem permanecer. Não comprovam câmera real, áudio audível em hardware, múltiplos espectadores sob carga, acesso externo ou compatibilidade de todos os navegadores.
+**Contexto:** confirmar uma resposta HTTP não prova que a aula possa ser reproduzida. **Decisão:** `pipeline-smoke` executa as pipelines reais do transmissor e do servidor (SRT → HLS) sem banco; os testes de API/banco disparam uma pipeline de transmissor real e verificam HLS, queda do transmissor e o controle pela aplicação Transmissor; o E2E no Chrome cobre professor (Transmissor + sala), aluno e chat; os segmentos são inspecionados com `gst-discoverer`. **Justificativa:** verificar autorização, fluxo de mídia e experiência do usuário. **Consequências:** os testes automatizados usam a fonte sintética; não comprovam áudio audível em hardware, carga, acesso externo nem todos os navegadores.
+
+## ADR23 — Página local do Transmissor restrita ao computador do professor
+
+**Origem:** A. **Relacionados:** RF01, RF02, RNF12, RNF14.
+
+**Contexto:** o transmissor expõe uma página HTTP para o professor controlar a captura; qualquer site aberto no navegador poderia tentar acioná-la. **Decisão:** escutar apenas em `127.0.0.1`; aceitar somente `Host` de loopback (bloqueia *DNS rebinding*) e, em POST, somente `Origin` de loopback (bloqueia CSRF); aceitar apenas contas de professor; guardar o cookie do servidor em memória, nunca no navegador. O servidor recusa servir `transmissor.html`. **Justificativa:** a câmera e o microfone só podem ser acionados pelo próprio professor. **Consequências:** o transmissor fala com o servidor por HTTP; com o servidor atrás de HTTPS seria necessário habilitar TLS no cliente (cpp-httplib com OpenSSL).
+
+## ADR24 — Senha de ingestão de uso único fora do banco
+
+**Origem:** A. **Relacionados:** RF06, RNF12.
+
+**Contexto:** a porta SRT fica exposta na rede; um terceiro não pode injetar vídeo numa aula. **Decisão:** a cada `start` o servidor gera 128 bits aleatórios como senha SRT (AES-128), devolvida somente ao professor proprietário na resposta de sinalização e mantida só em memória. Cada tentativa também gera nova `stream_key` para os caminhos HLS. **Justificativa:** apenas o transmissor autorizado consegue publicar o fluxo. **Consequências:** reiniciar o servidor invalida a ingestão em curso (a aula vira `failed`).
+

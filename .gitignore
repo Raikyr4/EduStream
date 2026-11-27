@@ -4,7 +4,12 @@ back/.env
 back/build/
 back/runtime/*
 !back/runtime/.gitkeep
+transmissor/.env
+transmissor/build/
+transmissor/runtime/*
+!transmissor/runtime/.gitkeep
 front/node_modules/
 front/dist/
 *.log
 tests/artifacts/
+__pycache__/

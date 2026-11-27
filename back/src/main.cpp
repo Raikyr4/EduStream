@@ -9,7 +9,7 @@ int main() {
     try {
         loadEnv(".env");
         Database db;
-        db.migrate("migrations/001_initial.sql");
+        db.migrate("migrations");
         Auth auth(db);
         Lessons lessons(db);
         Streaming streaming(db, lessons);
@@ -94,16 +94,15 @@ int main() {
         });
         app.Get("/api/lessons", [&](const auto &req, auto &res) {
             user(req);
-            streaming.health();
             send(res, lessons.list());
         });
         addPost("/api/lessons",
                 [&](const auto &req, auto &res) { send(res, lessons.create(body(req), user(req)), 201); });
         app.Get(R"(/api/lessons/(\d{1,18}))", [&](const auto &req, auto &res) {
             user(req);
-            streaming.health();
             send(res, lessons.get(req.matches[1]));
         });
+        // Signaling used by the professor's transmitter (Inicia/encerra aula).
         addPost(R"(/api/lessons/(\d{1,18})/start)", [&](const auto &req, auto &res) {
             auto u = user(req);
             send(res, streaming.start(req.matches[1], u, field(body(req), "source", 1, 10)));
@@ -135,6 +134,14 @@ int main() {
             res.set_content(readFile(path.string()),
                             filename == "index.m3u8" ? "application/vnd.apple.mpegurl" : "video/mp2t");
         });
+        // The transmitter page belongs to the professor's local application, not to the server.
+        app.set_pre_routing_handler([&](const auto &req, auto &res) {
+            if (req.path == "/transmissor.html") {
+                send(res, {{"error", "Abra o EduStream Transmissor no computador do professor."}}, 404);
+                return httplib::Server::HandlerResponse::Handled;
+            }
+            return httplib::Server::HandlerResponse::Unhandled;
+        });
         if (fs::exists("../front/dist"))
             app.set_mount_point("/", "../front/dist");
         app.set_error_handler([&](const auto &, auto &res) {
@@ -142,7 +149,8 @@ int main() {
                 send(res, {{"error", "Recurso nao encontrado."}}, 404);
         });
         auto port = std::stoi(env("PORT", "8080"));
-        std::cout << "EduStream em http://localhost:" << port << std::endl;
+        std::cout << "EduStream - Servidor de Sinalizacao/Streaming em http://localhost:" << port
+                  << " (ingestao SRT nas portas UDP " << env("SRT_PORT", "9000") << "+)" << std::endl;
         if (!app.listen(env("HOST", "0.0.0.0"), port))
             throw std::runtime_error("Nao foi possivel abrir a porta HTTP");
     } catch (const std::exception &e) {
