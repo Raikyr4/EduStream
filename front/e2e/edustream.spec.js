@@ -4,7 +4,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { resolve } from "node:path";
 
 const TRANSMITTER_PORT = 18091;
-const startTransmitter = async () => {
+const startTransmitter = async (suffix) => {
   const app = spawn(
     resolve("../transmissor/build/edustream-transmissor.exe"),
     [],
@@ -13,6 +13,9 @@ const startTransmitter = async () => {
       env: {
         ...process.env,
         TRANSMITTER_PORT: String(TRANSMITTER_PORT),
+        TRANSMITTER_RUNTIME: resolve(
+          "../tests/artifacts/transmitter-" + suffix,
+        ),
         TRANSMITTER_OPEN_BROWSER: "false",
         EDUSTREAM_SERVER: "http://127.0.0.1:8080",
       },
@@ -30,7 +33,7 @@ const startTransmitter = async () => {
   throw new Error("Transmissor nao iniciou");
 };
 
-test("professor transmite pelo Transmissor, aluno reproduz audio/video e conversa; interface responsiva", async ({
+test("professor vincula o computador e transmite pelo portal; aluno assiste e participa do chat", async ({
   browser,
   page,
 }) => {
@@ -117,11 +120,8 @@ test("professor transmite pelo Transmissor, aluno reproduz audio/video e convers
       page.getByRole("heading", { name: "Aula ao vivo de integração" }),
     ).toBeVisible();
     lessonId = page.url().split("/").at(-1);
-    await expect(
-      page.getByRole("link", { name: "Abrir o Transmissor" }),
-    ).toBeVisible();
-    // Professor -> Aplicacao EduStream Transmissor -> Inicia aula
-    transmitterApp = await startTransmitter();
+    await expect(page.getByText("Sem transmissor vinculado")).toBeVisible();
+    transmitterApp = await startTransmitter(suffix);
     transmitterContext = await browser.newContext({
       baseURL: `http://127.0.0.1:${TRANSMITTER_PORT}`,
       viewport: { width: 1280, height: 900 },
@@ -130,35 +130,30 @@ test("professor transmite pelo Transmissor, aluno reproduz audio/video e convers
     transmitter.on("pageerror", (error) => errors.push(error.message));
     await transmitter.goto("/");
     await transmitter
-      .getByLabel("Servidor de streaming")
-      .fill("http://127.0.0.1:8080");
-    await transmitter
-      .getByLabel("E-mail do professor")
-      .fill(`teacher${suffix}@test.invalid`);
-    await transmitter.getByLabel("Senha").fill("TesteNavegador!42");
-    await transmitter
-      .getByRole("button", { name: "Conectar ao servidor" })
+      .getByRole("button", { name: "Gerar código de vinculação" })
       .click();
-    await transmitter
-      .getByRole("combobox", { name: "Aula", exact: true })
-      .selectOption(lessonId);
-    await transmitter.getByLabel("Sinal de teste").check();
+    const localCode = transmitter.getByLabel("Código de vinculação");
+    await expect(localCode).toHaveValue(/^[A-F0-9]{10}$/);
+    await page.getByRole("button", { name: "Vincular transmissor" }).click();
+    await page
+      .getByLabel("Código de vinculação")
+      .fill(await localCode.inputValue());
+    await page.getByRole("button", { name: "Vincular computador" }).click();
+    await expect(page.getByText("Transmissor conectado")).toBeVisible();
+    await expect(transmitter.getByText("Computador vinculado")).toBeVisible();
+    await expect(
+      transmitter.getByText("Conta vinculada Marina Costa"),
+    ).toBeVisible();
+    await page.getByRole("combobox", { name: "Fonte" }).click();
+    await page.getByRole("option", { name: "Sinal de teste" }).click();
     await transmitter.screenshot({
       path: "../tests/artifacts/transmissor.png",
       fullPage: true,
     });
-    await transmitter.getByRole("button", { name: "Iniciar aula" }).click();
+    const documentStart = await page.evaluate(() => performance.timeOrigin);
     await expect(
-      transmitter
-        .getByLabel("Estado da transmissão")
-        .getByText("Ao vivo", { exact: true })
-        .first(),
-    ).toBeVisible({ timeout: 40000 });
-    await expect
-      .poll(() => page.locator("video").evaluate((v) => v.readyState), {
-        timeout: 30000,
-      })
-      .toBeGreaterThanOrEqual(3);
+      page.getByRole("heading", { name: "A transmissão ainda não começou" }),
+    ).toBeVisible();
     studentContext = await browser.newContext({
       baseURL: "http://127.0.0.1:8080",
       viewport: { width: 1440, height: 1000 },
@@ -166,7 +161,62 @@ test("professor transmite pelo Transmissor, aluno reproduz audio/video e convers
     const student = await studentContext.newPage();
     student.on("pageerror", (error) => errors.push(error.message));
     await register(student, "Lucas Almeida", "student");
+    const manifest = `**/media/${lessonId}/*/index.m3u8`;
+    let replacedFirstManifest = false;
+    await student.route(
+      manifest,
+      (route) => {
+        replacedFirstManifest = true;
+        return route.fulfill({
+          contentType: "application/vnd.apple.mpegurl",
+          body: "Playlist indisponível",
+        });
+      },
+      { times: 1 },
+    );
     await student.goto(`/#/aula/${lessonId}`);
+    await expect(
+      student.getByRole("heading", { name: "A transmissão ainda não começou" }),
+    ).toBeVisible();
+    const studentDocumentStart = await student.evaluate(
+      () => performance.timeOrigin,
+    );
+    await page.getByRole("button", { name: "Iniciar transmissão" }).click();
+    await expect(
+      page.getByRole("button", { name: "Encerrar transmissão" }),
+    ).toBeVisible({ timeout: 40000 });
+    await expect
+      .poll(
+        async () => {
+          const video = page.locator("video");
+          if (!(await video.count())) return false;
+          return video.evaluate((element) => {
+            if (
+              element.readyState < HTMLMediaElement.HAVE_CURRENT_DATA ||
+              element.getVideoPlaybackQuality().totalVideoFrames === 0
+            )
+              return false;
+            const canvas = document.createElement("canvas");
+            canvas.width = 96;
+            canvas.height = 54;
+            const context = canvas.getContext("2d");
+            context.drawImage(element, 0, 0, canvas.width, canvas.height);
+            return context
+              .getImageData(0, 0, canvas.width, canvas.height)
+              .data.some(
+                (component, index) => index % 4 !== 3 && component > 32,
+              );
+          });
+        },
+        {
+          timeout: 30000,
+        },
+      )
+      .toBe(true);
+    expect(await page.evaluate(() => performance.timeOrigin)).toBe(
+      documentStart,
+    );
+    await expect(page.getByText("Carregando a imagem ao vivo…")).toHaveCount(0);
     await expect(student.locator("video")).toBeVisible();
     await expect
       .poll(() => student.locator("video").evaluate((v) => v.currentTime), {
@@ -176,10 +226,14 @@ test("professor transmite pelo Transmissor, aluno reproduz audio/video e convers
     await expect
       .poll(() => student.locator("video").evaluate((v) => v.videoWidth))
       .toBe(1280);
+    expect(replacedFirstManifest).toBe(true);
+    expect(await student.evaluate(() => performance.timeOrigin)).toBe(
+      studentDocumentStart,
+    );
     await student.getByRole("button", { name: "Ativar som" }).click();
     expect(await student.locator("video").evaluate((v) => v.muted)).toBe(false);
     await student
-      .getByRole("textbox", { name: "Mensagem", exact: true })
+      .getByRole("textbox", { name: "Sua mensagem", exact: true })
       .fill("Olá, professora! Imagem e áudio chegando.");
     await student.getByRole("button", { name: "Enviar mensagem" }).click();
     await expect(
@@ -205,16 +259,30 @@ test("professor transmite pelo Transmissor, aluno reproduz audio/video e convers
       path: "../tests/artifacts/transmissor-ao-vivo.png",
       fullPage: true,
     });
-    // Professor -> Transmissor -> Encerra aula
-    await transmitter
-      .getByRole("button", { name: "Encerrar aula", exact: true })
-      .click();
+    await page.getByRole("button", { name: "Encerrar transmissão" }).click();
     await expect(
-      transmitter.getByRole("button", { name: "Iniciar aula" }),
+      page.getByRole("heading", { name: "Esta aula foi encerrada" }),
     ).toBeVisible();
+    await expect(
+      transmitter.getByRole("button", {
+        name: "Parar captura neste computador",
+      }),
+    ).toHaveCount(0);
     await expect(
       student.getByRole("heading", { name: "Esta aula foi encerrada" }),
     ).toBeVisible();
+    await transmitter
+      .getByRole("button", { name: "Trocar conta vinculada" })
+      .click();
+    await expect(
+      transmitter.getByRole("button", { name: "Gerar código de vinculação" }),
+    ).toBeVisible();
+    await expect
+      .poll(
+        async () =>
+          (await (await page.request.get("/api/transmitters")).json()).length,
+      )
+      .toBe(0);
     expect(errors).toEqual([]);
   } finally {
     if (lessonId)

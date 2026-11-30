@@ -1,13 +1,13 @@
 # EduStream
 
-Plataforma de aulas ao vivo que implementa o diagrama **“EduStream — Arquitetura do MVP”**: o professor inicia e encerra a aula na **Aplicação EduStream Transmissor**, que controla uma **pipeline GStreamer** com **webcam** e **microfone** no computador dele e envia o **fluxo multimídia** ao **Servidor de Sinalização/Streaming**; o servidor transmite a aula pela rede ao **Cliente EduStream** do aluno, que a reproduz no **reprodutor de áudio/vídeo**.
+Plataforma de aulas ao vivo. O professor cria, inicia e encerra a aula pelo portal EduStream. Um Transmissor C++ vinculado à conta consulta o servidor, captura a webcam e o microfone no computador do professor com GStreamer e envia o vídeo por SRT. O servidor distribui a transmissão em HLS aos alunos no mesmo portal.
 
-Tecnologias: C++17 (servidor e transmissor), React (cliente e página do transmissor), GStreamer (captura, codificação e reempacotamento), SRT (fluxo professor → servidor), HLS (servidor → alunos) e PostgreSQL (schema `edustream`).
+Tecnologias: C++17, React com shadcn/ui e Google Material Icons, GStreamer, SRT, HLS e PostgreSQL (schema `edustream`).
 
 ```text
 Computador do Professor                Serviço de Streaming                 Computador do Aluno
-Professor ─inicia/encerra─▶ Transmissor   Servidor de Sinalização/Streaming    Aluno ─acessa─▶ Cliente EduStream
-Webcam + Microfone ─▶ Pipeline GStreamer ──SRT──▶ ingestão → HLS ──HTTP──▶ Reprodutor (hls.js)
+Portal do professor ──HTTPS──▶ Servidor ◀──HTTPS── Transmissor (consulta comandos)
+Webcam + Microfone ─▶ Pipeline GStreamer ──SRT──▶ ingestão → HLS ──HTTP(S)──▶ Portal do aluno
 ```
 
 ## Especificação e documentação do projeto
@@ -28,7 +28,7 @@ back/            Servidor de Sinalização/Streaming (monólito modular C++)
   runtime/       HLS temporário e logs (ignorados no Git)
 transmissor/     Aplicação EduStream Transmissor (C++, computador do professor)
   src/           sinalização com o servidor, dispositivos, pipeline de captura, página local
-front/           React: Cliente EduStream (index.html) e página do Transmissor (transmissor.html)
+front/           Portal React (index.html) e tela local de vínculo e parada (transmissor.html)
 scripts/         preparação, build, servidor, transmissor e parada
 tests/           pipeline-smoke (C++), testes de API/streaming (Python) e E2E (Playwright)
 docs/            análise do diagrama, decisões, API e validação
@@ -65,20 +65,20 @@ Ele atende em **http://localhost:8080** (API, cliente e HLS) e recebe o fluxo do
 powershell -ExecutionPolicy Bypass -File .\scripts\transmissor.ps1
 ```
 
-Ele abre **http://localhost:8090** no navegador. Para um servidor em outra máquina, use `-Server http://IP-DO-SERVIDOR:8080`.
+Ele abre **http://localhost:8090** no navegador. Para um servidor em outra máquina, use `-Server https://DOMINIO-DO-PORTAL`. Termine o HTTPS em um proxy reverso com certificado confiável pelo Windows, preserve o cabeçalho `Host` e configure `COOKIE_SECURE=true` no servidor. O Transmissor também precisa alcançar as portas UDP de ingestão SRT do domínio configurado.
 
 **3. Fluxo de uso**
 
 1. No EduStream (`http://localhost:8080`), clique em **Criar uma conta**, escolha **Sou professor** e cadastre-se. Crie a aula em **Nova aula**.
-2. No Transmissor, entre com a mesma conta, escolha a aula, a **webcam** e o **microfone** (ou **Sinal de teste**, sem câmera) e clique em **Iniciar aula**. O estado passa de “Conectando” a **Ao vivo**.
-3. Em outro navegador (ou janela anônima), crie uma conta de **aluno** e entre na aula. Use **Ativar som** para ouvir e participe do chat.
-4. Ao terminar, clique em **Encerrar aula** no Transmissor.
+2. Na sala, clique em **Vincular transmissor**. Na tela local, clique em **Gerar código de vinculação**, então confirme o código no portal. O vínculo é guardado no computador e pode ser removido pelo portal.
+3. No estúdio da sala, selecione o computador, a **câmera** e o **microfone**, ou **Sinal de teste**. Clique em **Iniciar transmissão**. O estado passa de **Conectando** a **Ao vivo** quando o HLS estiver disponível.
+4. Em outro navegador ou janela anônima, use uma conta de aluno para assistir e participar do chat. O professor clica em **Encerrar transmissão** no portal. A tela local também oferece uma parada de emergência.
 
 Para a webcam real, feche programas que estejam usando a câmera e permita o acesso de aplicativos desktop à câmera/microfone nas configurações de privacidade do Windows. A captura só começa ao clicar em **Iniciar aula**.
 
 ## Rede
 
-Na mesma rede, alunos usam `http://IP-DO-SERVIDOR:8080` e o transmissor usa esse mesmo endereço. No servidor, libere no Firewall do Windows a porta TCP 8080 e as portas UDP de ingestão (`SRT_PORT` a `SRT_PORT + SRT_PORTS - 1`). O Transmissor só aceita conexões do próprio computador (`127.0.0.1`). Não foi configurada publicação na Internet; acesso externo exige domínio, roteamento, HTTPS e TLS no transmissor.
+O vínculo do Transmissor permite HTTP para desenvolvimento via loopback e exige HTTPS para conexão remota. A tela local escuta apenas em `127.0.0.1`. Em uma instalação remota, exponha o proxy HTTPS e as portas UDP de ingestão (`SRT_PORT` a `SRT_PORT + SRT_PORTS - 1`) aos transmissores.
 
 ## Parar e recompilar
 

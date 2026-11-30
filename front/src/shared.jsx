@@ -1,38 +1,33 @@
-import { MonitorPlay } from "lucide-react";
-const labels = {
-  ready: "Pronta para iniciar",
-  starting: "Conectando transmissor",
+export const statusLabel = {
+  ready: "Programada",
+  starting: "Conectando",
   live: "Ao vivo",
   ended: "Encerrada",
-  failed: "Captura interrompida",
+  failed: "Interrompida",
 };
-export const initials = (name) =>
-  name
-    .split(" ")
-    .map((s) => s[0])
+
+export const statusStyle = {
+  ready: "bg-blue-50 text-blue-800",
+  starting: "bg-amber-50 text-amber-800",
+  live: "bg-rose-50 text-rose-800",
+  ended: "bg-slate-100 text-slate-700",
+  failed: "bg-amber-50 text-amber-800",
+};
+
+export function initials(name) {
+  return name
+    .trim()
+    .split(/\s+/)
     .slice(0, 2)
-    .join("")
-    .toUpperCase();
-export const date = (value) =>
-  new Date(value).toLocaleDateString("pt-BR", {
-    day: "2-digit",
-    month: "short",
-  });
-export function Brand() {
-  return (
-    <div className="brand">
-      <span className="brand-symbol">
-        <MonitorPlay size={23} />
-      </span>
-      EduStream<span className="brand-dot">.</span>
-    </div>
-  );
+    .map((part) => part[0].toUpperCase())
+    .join("");
 }
-export function Badge({ status }) {
-  return (
-    <span className={`badge ${status}`}>
-      <i />
-      {labels[status]}
-    </span>
-  );
+
+export function date(value) {
+  return value
+    ? new Intl.DateTimeFormat("pt-BR", {
+        dateStyle: "medium",
+        timeStyle: "short",
+      }).format(new Date(value))
+    : "";
 }

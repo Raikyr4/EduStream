@@ -1,7 +1,7 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include "httplib.h"
-#include "streaming.hpp"
+#include "transmitters.hpp"
 #include <iostream>
 #include <map>
 using namespace edu;
@@ -13,6 +13,7 @@ int main() {
         Auth auth(db);
         Lessons lessons(db);
         Streaming streaming(db, lessons);
+        Transmitters transmitters(db, lessons);
         httplib::Server app;
         app.set_payload_max_length(16384);
         app.new_task_queue = [] { return new httplib::ThreadPool(12); };
@@ -48,7 +49,8 @@ int main() {
                 auto origin = req.get_header_value("Origin"), host = req.get_header_value("Host");
                 if (!origin.empty() && origin != "http://" + host && origin != "https://" + host)
                     throw ApiError(403, "Origem nao permitida.");
-                if (req.path == "/api/auth/login" || req.path == "/api/auth/register") {
+                if (req.path == "/api/auth/login" || req.path == "/api/auth/register" ||
+                    req.path == "/api/transmitters/enroll" || req.path == "/api/transmitters/claim") {
                     std::lock_guard<std::mutex> guard(rateMutex);
                     auto now = std::chrono::steady_clock::now();
                     for (auto it = attempts.begin(); it != attempts.end();) {
@@ -88,6 +90,42 @@ int main() {
             send(res, {{"ok", true}});
         });
         app.Get("/api/auth/me", [&](const auto &req, auto &res) { send(res, user(req)); });
+        auto device = [&](const auto &req) { return transmitters.device(req.get_header_value("Authorization")); };
+        addPost("/api/transmitters/enroll", [&](const auto &req, auto &res) {
+            send(res, transmitters.enroll(body(req)), 201);
+        });
+        addPost("/api/transmitters/claim", [&](const auto &req, auto &res) {
+            send(res, transmitters.claim(user(req), body(req)));
+        });
+        app.Get("/api/transmitters", [&](const auto &req, auto &res) { send(res, transmitters.list(user(req))); });
+        addPost(R"(/api/transmitters/(\d{1,18})/command)", [&](const auto &req, auto &res) {
+            send(res, transmitters.enqueue(user(req), req.matches[1], body(req)), 202);
+        });
+        addPost(R"(/api/transmitters/(\d{1,18})/revoke)", [&](const auto &req, auto &res) {
+            transmitters.revoke(user(req), req.matches[1]);
+            send(res, {{"ok", true}});
+        });
+        addPost("/api/transmitters/poll", [&](const auto &req, auto &res) {
+            send(res, transmitters.poll(device(req), body(req)));
+        });
+        addPost("/api/transmitters/unlink", [&](const auto &req, auto &res) {
+            transmitters.unlink(device(req));
+            send(res, {{"ok", true}});
+        });
+        app.Get(R"(/api/transmitters/lessons/(\d{1,18}))", [&](const auto &req, auto &res) {
+            auto lesson = lessons.get(req.matches[1]);
+            lessons.own(lesson, device(req));
+            send(res, lesson);
+        });
+        addPost(R"(/api/transmitters/lessons/(\d{1,18})/start)", [&](const auto &req, auto &res) {
+            auto agent = device(req), command = body(req);
+            auto id = req.matches[1].str();
+            transmitters.authorizeSignal(agent, id, field(command, "command_id", 64, 64));
+            send(res, streaming.start(id, agent, field(command, "source", 4, 6), false));
+        });
+        addPost(R"(/api/transmitters/lessons/(\d{1,18})/stop)", [&](const auto &req, auto &res) {
+            send(res, streaming.stop(req.matches[1], device(req), field(body(req), "stream_key", 64, 64)));
+        });
         app.Get("/api/health", [&](const auto &, auto &res) {
             db.query("SELECT 1");
             send(res, {{"status", "ok"}, {"database", "connected"}, {"streaming", streaming.health()}});

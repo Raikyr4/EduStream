@@ -1,6 +1,6 @@
 # Starts the Aplicacao EduStream Transmissor on the professor's computer.
-# It opens http://localhost:8090/transmissor.html; the professor starts/ends the
-# lesson there and the local GStreamer pipeline sends the stream to the server.
+# It opens http://localhost:8090/transmissor.html for pairing and local stop.
+# The professor starts and ends the lesson in the EduStream portal.
 param([switch]$Background, [string]$Server)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent

@@ -140,7 +140,7 @@ class Streaming {
     }
     // Signaling: the owner's transmitter asks to start the lesson and receives
     // the ingest endpoint. The lesson becomes 'live' when media arrives.
-    json start(const std::string &id, const json &user, const std::string &source) {
+    json start(const std::string &id, const json &user, const std::string &source, bool replacePending = true) {
         std::lock_guard<std::mutex> guard(mutex_);
         reconcile();
         auto lesson = lessons_.get(id);
@@ -151,6 +151,8 @@ class Streaming {
             throw ApiError(409, "Esta aula ja foi encerrada. Crie uma nova aula.");
         if (lesson["status"] == "live")
             throw ApiError(409, "Esta aula ja esta ao vivo. Encerre-a antes de iniciar novamente.");
+        if (!replacePending && lesson["status"] == "starting")
+            throw ApiError(409, "Esta aula já está iniciando.");
         if (!fs::exists(gstTool("gst-launch-1.0")))
             throw ApiError(503, "GStreamer nao encontrado no servidor. Configure GSTREAMER_BIN no back/.env.");
         ingests_.erase(id); // a new attempt replaces a pending one ('starting')
@@ -185,10 +187,12 @@ class Streaming {
         return {{"lesson", lessons_.get(id)}, {"ingest", ingestInfo}};
     }
     // Signaling: the owner's transmitter ends the lesson.
-    json stop(const std::string &id, const json &user) {
+    json stop(const std::string &id, const json &user, const std::string &streamKey = "") {
         std::lock_guard<std::mutex> guard(mutex_);
         auto lesson = lessons_.get(id);
         lessons_.own(lesson, user);
+        if (!streamKey.empty() && lesson["stream_key"] != streamKey)
+            throw ApiError(409, "O transmissor não controla a tentativa atual.");
         auto status = lesson["status"].get<std::string>();
         if (status == "ready" || status == "ended")
             throw ApiError(409, "Esta aula nao esta em andamento.");

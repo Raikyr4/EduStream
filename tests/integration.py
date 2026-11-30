@@ -188,7 +188,9 @@ class Integration(unittest.TestCase):
     def test_07_transmitter_application_controls_the_lesson(self):
         status, lesson = self.teacher.call('POST', '/api/lessons', {'title': 'Aula pelo Transmissor', 'subject': 'Validacao'})
         id = lesson['id']
-        env = {**os.environ, 'TRANSMITTER_PORT': str(TRANSMITTER_PORT), 'TRANSMITTER_OPEN_BROWSER': 'false', 'EDUSTREAM_SERVER': BASE}
+        env = {**os.environ, 'TRANSMITTER_PORT': str(TRANSMITTER_PORT), 'TRANSMITTER_OPEN_BROWSER': 'false',
+               'TRANSMITTER_RUNTIME': str(ROOT/'tests/artifacts'/f'transmitter-api-{self.suffix}'),
+               'EDUSTREAM_SERVER': BASE}
         app = subprocess.Popen([str(TRANSMITTER_EXE)], cwd=ROOT/'transmissor', env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
         self.processes.append(app)
         local = Client(f'http://127.0.0.1:{TRANSMITTER_PORT}')

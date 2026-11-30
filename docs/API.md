@@ -30,17 +30,36 @@ Veja [requisitos](REQUISITOS.md), [regras de campos](FUNCIONALIDADES.md) e [rast
 
 **Ingestão SRT:** o transmissor conecta como *caller* em `srt://<host do servidor>:<port>?passphrase=<passphrase>&pbkeylen=16&latency=<latency>` e envia MPEG-TS com H.264 + AAC. A aula passa a `live` quando a primeira playlist é gravada; passa a `failed` se nada chegar em `timeout` segundos ou se o fluxo parar por `INGEST_STALE_TIMEOUT` segundos. A senha nunca aparece em `GET /api/lessons*`.
 
+## Controle do Transmissor pelo portal
+
+O portal usa o cookie de sessão. O aplicativo local usa a credencial de dispositivo em `Authorization: Bearer <token>`. O código de vinculação vale por dez minutos, e comandos pendentes expiram após 20 segundos.
+
+| Método | Rota | Descrição |
+|---|---|---|
+| POST | `/api/transmitters/enroll` | Recebe `{name}` e retorna `{token,code}` ao aplicativo local |
+| POST | `/api/transmitters/claim` | Professor associa o computador à conta com `{code}` |
+| GET | `/api/transmitters` | Professor consulta os próprios computadores e o estado informado por eles |
+| POST | `/api/transmitters/:id/command` | Professor envia `{action,lesson_id}` para um computador vinculado e conectado. Ação `start` inclui `source,video,audio`. Demais ações são `stop` e `refresh` |
+| POST | `/api/transmitters/:id/revoke` | Professor revoga o vínculo do computador |
+| POST | `/api/transmitters/poll` | Aplicativo informa estado, dispositivos e último comando concluído. A resposta inclui `paired` e, quando disponível, `command` |
+| POST | `/api/transmitters/unlink` | O aplicativo revoga a própria credencial de dispositivo |
+| GET | `/api/transmitters/lessons/:id` | Aplicativo vinculado consulta o estado da aula do professor |
+| POST | `/api/transmitters/lessons/:id/start` | Aplicativo autentica a execução com `{command_id,source}` e recebe os dados de ingestão |
+| POST | `/api/transmitters/lessons/:id/stop` | Aplicativo encerra a tentativa indicada por `{stream_key}` |
+
 ## API local do Transmissor
 
 Escuta somente em `127.0.0.1`. Requisições com `Host` que não seja `localhost`/`127.0.0.1`/`[::1]`, ou POST com `Origin` externo, recebem 403. `GET /` redireciona para `/transmissor.html`.
 
 | Método | Rota | Descrição |
 |---|---|---|
-| GET | `/local/state` | `{server, user, gstreamer, phase, lesson, error, source, video, audio, log}`; `phase`: `idle`, `connecting`, `live`, `error` |
+| GET | `/local/state` | Diagnóstico, incluindo `server`, `paired`, `code`, `control_error`, `gstreamer`, `phase` e `lesson` |
+| POST | `/local/pair` | Solicita um código de vinculação para este computador |
+| POST | `/local/unlink` | Remove o vínculo do computador quando não há transmissão em andamento |
 | POST | `/local/login` | `{server,email,password}`; autentica no servidor; apenas professores (403 para alunos) |
 | POST | `/local/logout` | Encerra a sessão no servidor (bloqueado durante uma transmissão) |
 | GET | `/local/lessons` | Aulas do professor que não foram encerradas |
 | POST | `/local/lessons` | Cria aula no servidor: `{title,subject,description}` |
 | GET | `/local/devices[?refresh=1]` | `{video:[{id,name}], audio:[{id,name}]}` — webcams e microfones deste computador |
 | POST | `/local/start` | `{lesson_id, source:"camera"|"test", video:"default"|id, audio:"default"|id}`: sinaliza o início no servidor e inicia a pipeline local |
-| POST | `/local/stop` | Sinaliza o encerramento no servidor e para a pipeline |
+| POST | `/local/stop` | Para a pipeline local e sinaliza o encerramento ao servidor |

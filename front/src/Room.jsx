@@ -1,267 +1,257 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import { toast } from "sonner";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Button } from "@/components/ui/button";
 import {
-  ArrowLeft,
-  BookOpen,
-  Check,
-  ChevronRight,
-  Clock3,
-  Copy,
-  ExternalLink,
-  MessageCircle,
-  Send,
-  Settings2,
-  Users,
-} from "lucide-react";
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
 import { api, post } from "./api";
-import { Badge, initials, date } from "./shared";
-import { Suspense, lazy } from "react";
-const PlayerComponent = lazy(() => import("./Player"));
-function Player(props) {
-  return (
-    <Suspense
-      fallback={
-        <div className="player">
-          <div className="player-idle">Preparando o player…</div>
-        </div>
-      }
-    >
-      <PlayerComponent {...props} />
-    </Suspense>
-  );
-}
-// Professor -> "Inicia/encerra aula" happens in the Aplicacao EduStream Transmissor,
-// which runs on the professor's computer and controls the local GStreamer pipeline.
-const TRANSMITTER_URL = "http://localhost:8090/transmissor.html";
-function TransmitterNotice({ status }) {
-  const text = {
-    ready:
-      "Para iniciar, abra o EduStream Transmissor no seu computador: ele captura sua webcam e seu microfone e envia a aula ao servidor de streaming.",
-    starting:
-      "O servidor aguarda o fluxo multimídia do seu Transmissor. A aula aparece para a turma assim que a mídia chegar.",
-    live: "Sua aula está ao vivo. Use o EduStream Transmissor para encerrá-la.",
-    failed:
-      "A transmissão foi interrompida. Abra o EduStream Transmissor para tentar novamente ou encerrar a aula.",
-  }[status];
-  return (
-    <div className="studio">
-      <div className="studio-label">
-        <Settings2 size={20} />
-        <div>
-          <strong>Seu estúdio · EduStream Transmissor</strong>
-          <span>
-            Início e encerramento da aula pelo computador do professor
-          </span>
-        </div>
-      </div>
-      <p className="studio-note">{text}</p>
-      <div className="studio-controls">
-        <a
-          className="button primary"
-          href={TRANSMITTER_URL}
-          target="_blank"
-          rel="noreferrer"
-        >
-          <ExternalLink size={16} /> Abrir o Transmissor
-        </a>
-      </div>
-    </div>
-  );
-}
-export default function Room({ id, user, onBack, notify }) {
-  const [lesson, setLesson] = useState(null),
-    [messages, setMessages] = useState([]),
-    [text, setText] = useState(""),
-    [sending, setSending] = useState(false),
-    [error, setError] = useState(""),
-    [copied, setCopied] = useState(false);
-  useEffect(() => {
-    let mounted = true;
-    async function load() {
-      try {
-        const [l, m] = await Promise.all([
-          api("/lessons/" + id),
-          api(`/lessons/${id}/messages`),
-        ]);
-        if (mounted) {
-          setLesson(l);
-          setMessages(m);
-          setError("");
-        }
-      } catch (e) {
-        if (mounted) setError(e.message);
-      }
+import { date, initials, statusLabel, statusStyle } from "./shared";
+import Studio from "./Studio";
+
+const Player = lazy(() => import("./Player"));
+
+export default function Room({ id, user, onBack }) {
+  const [lesson, setLesson] = useState(null);
+  const [messages, setMessages] = useState([]);
+  const [text, setText] = useState("");
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState("");
+
+  const load = useCallback(async () => {
+    try {
+      const [room, history] = await Promise.all([
+        api("/lessons/" + id),
+        api(`/lessons/${id}/messages`),
+      ]);
+      setLesson(room);
+      setMessages(history);
+      setError("");
+    } catch (failure) {
+      setError(failure.message);
     }
-    load();
-    const t = setInterval(load, 4000);
-    return () => {
-      mounted = false;
-      clearInterval(t);
-    };
   }, [id]);
+
   useEffect(() => {
-    if (lesson?.status !== "live") return;
+    load();
+    const timer = setInterval(load, 2500);
+    return () => clearInterval(timer);
+  }, [load]);
+
+  const ownsLesson = lesson?.teacher_id === user.id && user.role === "teacher";
+  const live = lesson?.status === "live";
+  useEffect(() => {
+    if (!live || ownsLesson) return;
     const beat = () => post(`/lessons/${id}/heartbeat`).catch(() => {});
     beat();
-    const t = setInterval(beat, 15000);
-    return () => clearInterval(t);
-  }, [id, lesson?.status]);
-  async function send(e) {
-    e.preventDefault();
+    const timer = setInterval(beat, 15000);
+    return () => clearInterval(timer);
+  }, [id, live, ownsLesson]);
+
+  async function send(event) {
+    event.preventDefault();
     if (!text.trim() || sending) return;
     setSending(true);
     try {
       await post(`/lessons/${id}/messages`, { body: text.trim() });
       setText("");
-      setMessages(await api(`/lessons/${id}/messages`));
-    } catch (e) {
-      notify(e.message, "error");
+      await load();
+    } catch (failure) {
+      toast.error(failure.message);
     } finally {
       setSending(false);
     }
   }
-  if (!lesson)
-    return (
-      <div className="loading">
-        <button className="text-button" onClick={onBack}>
-          <ArrowLeft size={16} /> Voltar
-        </button>
-        {error || "Preparando sua sala…"}
-      </div>
-    );
-  const owner = lesson.teacher_id === user.id;
+
+  async function copyLink() {
+    try {
+      await navigator.clipboard.writeText(location.href);
+      toast.success("Link da sala copiado.");
+    } catch {
+      toast.error("Copie o endereço da sala na barra do navegador.");
+    }
+  }
+
   return (
-    <>
-      <div className="room-breadcrumb">
-        <button onClick={onBack}>
-          <ArrowLeft size={16} /> Todas as aulas
-        </button>
-        <ChevronRight size={14} />
-        <span>{lesson.subject}</span>
-      </div>
-      <div className="room-heading">
-        <div>
-          <div className="inline">
-            <Badge status={lesson.status} />
-            <span className="muted">Sala #{lesson.id.padStart(3, "0")}</span>
-          </div>
-          <h1>{lesson.title}</h1>
-          <p>com {lesson.teacher_name}</p>
-        </div>
-        <button
-          className="button secondary"
-          onClick={async () => {
-            try {
-              await navigator.clipboard.writeText(location.href);
-              setCopied(true);
-              setTimeout(() => setCopied(false), 2500);
-            } catch {
-              notify("Copie o endereço desta página na barra do navegador.");
-            }
-          }}
-        >
-          {copied ? <Check size={16} /> : <Copy size={16} />}{" "}
-          {copied ? "Link copiado" : "Compartilhar aula"}
-        </button>
-      </div>
+    <div className="space-y-5">
+      <Button variant="ghost" className="-ml-2" onClick={onBack}>
+        <span className="material-icons-outlined" aria-hidden="true">
+          arrow_back
+        </span>{" "}
+        Voltar para as aulas
+      </Button>
       {error && (
-        <div className="error" role="alert">
-          {error}
-        </div>
+        <Alert variant="destructive">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       )}
-      <div className="room-grid">
-        <section>
-          <Player lesson={lesson} muted />
-          {owner && lesson.status !== "ended" && (
-            <TransmitterNotice status={lesson.status} />
-          )}
-          <div className="lesson-about">
-            <span className="overline">SOBRE ESTA AULA</span>
-            <p>
-              {lesson.description ||
-                "Um encontro ao vivo para compartilhar conhecimento e tirar dúvidas."}
-            </p>
-            <div className="about-meta">
-              <span>
-                <BookOpen size={16} />
-                {lesson.subject}
-              </span>
-              <span>
-                <Users size={16} />
-                {lesson.viewers} aluno(s) presente(s)
-              </span>
-              <span>
-                <Clock3 size={16} />
-                Criada em {date(lesson.created_at)}
-              </span>
-            </div>
-            {lesson.error && <p className="error">{lesson.error}</p>}
-          </div>
-        </section>
-        <aside className="chat">
-          <header>
-            <div>
-              <MessageCircle size={18} />
-              <strong>Conversa da aula</strong>
-            </div>
-            <span className="chat-count">{messages.length}</span>
-          </header>
-          <div className="chat-notice">
-            <span>✦</span> Aprender também é trocar. Participe!
-          </div>
-          <div className="messages" aria-live="polite">
-            {messages.length === 0 ? (
-              <div className="chat-empty">
-                <MessageCircle size={30} />
-                <strong>Comece uma boa conversa.</strong>
-                <p>
-                  Envie sua dúvida ou dê um oi para a turma quando a aula
-                  começar.
-                </p>
+      {lesson ? (
+        <>
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="min-w-0">
+              <div className="mb-2 flex flex-wrap items-center gap-2">
+                <Badge className={statusStyle[lesson.status]}>
+                  {statusLabel[lesson.status]}
+                </Badge>
+                <span className="text-sm font-bold text-muted-foreground">
+                  {lesson.subject}
+                </span>
               </div>
-            ) : (
-              messages.map((m) => (
-                <article key={m.id}>
-                  <div className="message-avatar">{initials(m.name)}</div>
-                  <div>
-                    <div className="message-name">
-                      {m.name}
-                      {m.role === "teacher" && <span>PROF.</span>}
-                      <time>
-                        {new Date(m.created_at).toLocaleTimeString("pt-BR", {
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        })}
-                      </time>
-                    </div>
-                    <p>{m.body}</p>
-                  </div>
-                </article>
-              ))
-            )}
+              <h1 className="text-3xl font-extrabold tracking-tight sm:text-4xl">
+                {lesson.title}
+              </h1>
+              <p className="mt-2 text-sm text-muted-foreground">
+                {lesson.teacher_name}
+                {live && ` · ${lesson.viewers} assistindo`}
+              </p>
+            </div>
+            <Button variant="outline" onClick={copyLink}>
+              <span className="material-icons-outlined" aria-hidden="true">
+                link
+              </span>
+              Copiar link
+            </Button>
           </div>
-          <form className="chat-input" onSubmit={send}>
-            <input
-              aria-label="Mensagem"
-              placeholder={
-                lesson.status === "live"
-                  ? "Sua mensagem para a turma…"
-                  : "Aguarde a transmissão…"
-              }
-              maxLength={1000}
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              disabled={lesson.status !== "live" || sending}
-            />
-            <button
-              aria-label="Enviar mensagem"
-              disabled={!text.trim() || lesson.status !== "live" || sending}
-            >
-              <Send size={18} />
-            </button>
-          </form>
-          <footer>Seja gentil. Toda pergunta tem seu valor.</footer>
-        </aside>
-      </div>
-    </>
+          <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_320px]">
+            <div className="min-w-0 space-y-5">
+              {ownsLesson && lesson.status !== "ended" && (
+                <Studio lesson={lesson} onRefresh={load} />
+              )}
+              <Suspense
+                fallback={<Skeleton className="aspect-video rounded-xl" />}
+              >
+                <Player lesson={lesson} muted />
+              </Suspense>
+              {lesson.description && (
+                <Card className="gap-3">
+                  <CardHeader>
+                    <CardTitle>Sobre a aula</CardTitle>
+                  </CardHeader>
+                  <CardContent className="whitespace-pre-wrap text-sm text-muted-foreground">
+                    {lesson.description}
+                  </CardContent>
+                </Card>
+              )}
+            </div>
+            <Card className="gap-0 pb-0">
+              <CardHeader className="gap-2 border-b pb-4">
+                <CardTitle className="flex items-center gap-2">
+                  <span
+                    className="material-icons-outlined text-primary"
+                    aria-hidden="true"
+                  >
+                    chat
+                  </span>{" "}
+                  Chat da aula
+                </CardTitle>
+                <CardDescription>
+                  {live
+                    ? "Converse com a turma durante a transmissão."
+                    : "Disponível durante a transmissão."}
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="p-0">
+                <div
+                  className="max-h-96 min-h-60 space-y-4 overflow-y-auto p-4"
+                  role="log"
+                  aria-label="Mensagens da aula"
+                >
+                  {messages.length ? (
+                    messages.map((message) => (
+                      <div
+                        className="flex items-start gap-2.5"
+                        key={message.id}
+                      >
+                        <Avatar className="size-8">
+                          <AvatarFallback className="bg-secondary text-[11px] font-bold text-primary">
+                            {initials(message.name)}
+                          </AvatarFallback>
+                        </Avatar>
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <p className="text-sm font-extrabold">
+                              {message.name}
+                            </p>
+                            {message.role === "teacher" && (
+                              <Badge variant="secondary">Professor</Badge>
+                            )}
+                          </div>
+                          <p className="mt-1 text-sm break-words">
+                            {message.body}
+                          </p>
+                          <p className="mt-1 text-xs text-muted-foreground">
+                            {date(message.created_at)}
+                          </p>
+                        </div>
+                      </div>
+                    ))
+                  ) : (
+                    <Empty className="min-h-48 p-4">
+                      <EmptyHeader>
+                        <EmptyMedia variant="icon">
+                          <span
+                            className="material-icons-outlined"
+                            aria-hidden="true"
+                          >
+                            chat_bubble_outline
+                          </span>
+                        </EmptyMedia>
+                        <EmptyTitle>Nenhuma mensagem</EmptyTitle>
+                        <EmptyDescription>
+                          {live
+                            ? "Envie a primeira mensagem para a turma."
+                            : "As mensagens aparecerão aqui."}
+                        </EmptyDescription>
+                      </EmptyHeader>
+                    </Empty>
+                  )}
+                </div>
+                {live && (
+                  <form className="flex gap-2 border-t p-4" onSubmit={send}>
+                    <Input
+                      aria-label="Sua mensagem"
+                      placeholder="Escreva uma mensagem"
+                      maxLength={1000}
+                      value={text}
+                      onChange={(event) => setText(event.target.value)}
+                    />
+                    <Button
+                      type="submit"
+                      size="icon"
+                      aria-label="Enviar mensagem"
+                      disabled={sending || !text.trim()}
+                    >
+                      <span
+                        className="material-icons-outlined"
+                        aria-hidden="true"
+                      >
+                        send
+                      </span>
+                    </Button>
+                  </form>
+                )}
+              </CardContent>
+            </Card>
+          </div>
+        </>
+      ) : (
+        !error && <Skeleton className="h-80 rounded-xl" aria-busy="true" />
+      )}
+    </div>
   );
 }

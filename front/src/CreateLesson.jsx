@@ -1,102 +1,104 @@
 import { useState } from "react";
-import { ArrowRight, Video, X } from "lucide-react";
-import { api, post } from "./api";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Field, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { post } from "./api";
 
 export default function CreateLesson({ onClose, onCreated }) {
-  const [busy, setBusy] = useState(false),
-    [error, setError] = useState("");
-  async function submit(e) {
-    e.preventDefault();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function submit(event) {
+    event.preventDefault();
+    const data = Object.fromEntries(new FormData(event.currentTarget));
     setBusy(true);
+    setError("");
     try {
-      onCreated(
-        await post(
-          "/lessons",
-          Object.fromEntries(new FormData(e.currentTarget)),
-        ),
-      );
-    } catch (e) {
-      setError(e.message);
+      onCreated(await post("/lessons", data));
+    } catch (failure) {
+      setError(failure.message);
     } finally {
       setBusy(false);
     }
   }
+
   return (
-    <div
-      className="modal-backdrop"
-      onClick={(e) => e.target === e.currentTarget && !busy && onClose()}
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open && !busy) onClose();
+      }}
     >
-      <section
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="new-title"
-        className="modal"
-      >
-        <button
-          className="icon-button close"
-          onClick={onClose}
-          disabled={busy}
-          aria-label="Fechar"
-        >
-          <X />
-        </button>
-        <span className="modal-icon">
-          <Video />
-        </span>
-        <h2 id="new-title">Uma nova aula começa aqui.</h2>
-        <p>Prepare sua sala. Você decide quando entrar ao vivo.</p>
-        <form onSubmit={submit}>
-          <label>
-            Título da aula
-            <input
-              autoFocus
+      <DialogContent data-panel-role="teacher">
+        <DialogHeader>
+          <DialogTitle>Nova aula</DialogTitle>
+          <DialogDescription>
+            Crie a sala e configure a transmissão em seguida.
+          </DialogDescription>
+        </DialogHeader>
+        <form className="space-y-4" onSubmit={submit}>
+          <Field>
+            <FieldLabel htmlFor="lesson-title">Título da aula</FieldLabel>
+            <Input
+              id="lesson-title"
               name="title"
-              placeholder="Ex.: Introdução aos sistemas multimídia"
               required
               minLength={3}
               maxLength={120}
+              placeholder="Ex.: Introdução aos sistemas multimídia"
             />
-          </label>
-          <label>
-            Disciplina
-            <input
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="lesson-subject">Disciplina</FieldLabel>
+            <Input
+              id="lesson-subject"
               name="subject"
-              placeholder="Ex.: Sistemas Multimídia"
               required
               minLength={2}
               maxLength={60}
+              placeholder="Ex.: Sistemas Multimídia"
             />
-          </label>
-          <label>
-            Sobre a aula <small>opcional</small>
-            <textarea
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="lesson-description">Sobre a aula</FieldLabel>
+            <Textarea
+              id="lesson-description"
               name="description"
               rows={3}
               maxLength={2000}
-              placeholder="O que vamos aprender juntos?"
+              placeholder="Descrição opcional"
             />
-          </label>
+          </Field>
           {error && (
-            <div className="error" role="alert">
-              {error}
-            </div>
+            <Alert variant="destructive">
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
           )}
-          <div className="modal-actions">
-            <button
+          <DialogFooter>
+            <Button
               type="button"
-              className="button secondary"
+              variant="outline"
               onClick={onClose}
               disabled={busy}
             >
               Cancelar
-            </button>
-            <button className="button primary" disabled={busy}>
+            </Button>
+            <Button type="submit" disabled={busy}>
               {busy ? "Criando…" : "Criar sala de aula"}
-              <ArrowRight size={16} />
-            </button>
-          </div>
+            </Button>
+          </DialogFooter>
         </form>
-      </section>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }

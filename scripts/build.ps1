@@ -13,7 +13,7 @@ try {
  & $compiler.FullName -std=c++17 -O2 -static -Iback/vendor "-I$postgres/include" back/src/main.cpp "$postgres/lib/libpq.lib" -lws2_32 -lcrypt32 -lbcrypt -o back/build/edustream.exe
  if ($LASTEXITCODE -ne 0) { throw 'Falha ao compilar o servidor.' }
  Write-Host 'Compilando o EduStream Transmissor...'
- & $compiler.FullName -std=c++17 -O2 -static -Iback/vendor -Iback/src transmissor/src/main.cpp -lws2_32 -lcrypt32 -lshell32 -o transmissor/build/edustream-transmissor.exe
+ & $compiler.FullName -std=c++17 -O2 -static -Iback/vendor -Iback/src transmissor/src/main.cpp -lws2_32 -lcrypt32 -lshell32 -lwinhttp -o transmissor/build/edustream-transmissor.exe
  if ($LASTEXITCODE -ne 0) { throw 'Falha ao compilar o transmissor.' }
  & $compiler.FullName -std=c++17 -O1 -static -Iback/vendor -Iback/src tests/pipeline_smoke.cpp -o back/build/pipeline-smoke.exe
  if ($LASTEXITCODE -ne 0) { throw 'Falha ao compilar o teste de pipeline.' }
