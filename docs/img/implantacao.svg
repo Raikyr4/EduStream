@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 360" width="900" height="360" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#333"/>
+    </marker>
+  </defs>
+  <rect width="900" height="360" fill="#fff"/>
+
+  <!-- nós físicos -->
+  <g fill="#f6f7f9" stroke="#8a8f98" stroke-width="1.2">
+    <rect x="20" y="30" width="250" height="310" rx="8"/>
+    <rect x="370" y="30" width="270" height="310" rx="8"/>
+    <rect x="720" y="30" width="160" height="130" rx="8"/>
+  </g>
+  <g font-weight="600" fill="#333" text-anchor="middle">
+    <text x="145" y="52">Computador do Professor</text>
+    <text x="505" y="52">Servidor de Streaming</text>
+    <text x="800" y="52">Computador do Aluno</text>
+  </g>
+
+  <!-- componentes -->
+  <g fill="#fff" stroke="#333" stroke-width="1.2">
+    <rect x="45" y="75" width="200" height="50" rx="5"/>
+    <rect x="45" y="165" width="200" height="50" rx="5"/>
+    <rect x="45" y="265" width="200" height="50" rx="5"/>
+    <rect x="395" y="75" width="220" height="55" rx="5"/>
+    <rect x="395" y="260" width="220" height="55" rx="5"/>
+    <rect x="740" y="75" width="120" height="55" rx="5"/>
+  </g>
+  <!-- banco de dados -->
+  <g fill="#fff" stroke="#333" stroke-width="1.2">
+    <path d="M405,172 v32 a40,8 0 0 0 80,0 v-32"/>
+    <ellipse cx="445" cy="172" rx="40" ry="8"/>
+  </g>
+
+  <g fill="#222" text-anchor="middle">
+    <text x="145" y="97" font-weight="600">Portal (navegador)</text>
+    <text x="145" y="114" fill="#555">sala e estúdio</text>
+    <text x="145" y="187" font-weight="600">Transmissor (C++)</text>
+    <text x="145" y="204" fill="#555">vínculo e controle</text>
+    <text x="145" y="287" font-weight="600">Pipeline GStreamer</text>
+    <text x="145" y="304" fill="#555">webcam + microfone</text>
+    <text x="505" y="98" font-weight="600">edustream.exe</text>
+    <text x="505" y="116" fill="#555">API e sinalização</text>
+    <text x="505" y="282" font-weight="600">Ingestão GStreamer</text>
+    <text x="505" y="300" fill="#555">SRT → HLS</text>
+    <text x="445" y="198">PostgreSQL</text>
+    <text x="800" y="98" font-weight="600">Portal</text>
+    <text x="800" y="116" fill="#555">player hls.js</text>
+  </g>
+
+  <!-- ligações internas -->
+  <g stroke="#333" stroke-width="1.2" fill="none">
+    <line x1="145" y1="215" x2="145" y2="263" marker-end="url(#a)"/>
+    <line x1="445" y1="130" x2="445" y2="162"/>
+    <line x1="580" y1="258" x2="580" y2="132" marker-end="url(#a)"/>
+  </g>
+  <g fill="#555" font-size="12">
+    <text x="153" y="244">controla</text>
+    <text x="588" y="198">segmentos</text>
+  </g>
+
+  <!-- fluxo da aula (numerado) -->
+  <g stroke="#333" stroke-width="1.4" fill="none">
+    <line x1="245" y1="100" x2="393" y2="100" marker-end="url(#a)"/>
+    <line x1="245" y1="190" x2="393" y2="122" marker-end="url(#a)"/>
+  </g>
+  <g stroke="#1f5fbf" stroke-width="3" fill="none">
+    <line x1="245" y1="290" x2="391" y2="290" marker-end="url(#a)"/>
+    <line x1="615" y1="102" x2="736" y2="102" marker-end="url(#a)"/>
+  </g>
+  <g font-size="12" fill="#222">
+    <text x="258" y="92">1 · iniciar (HTTPS)</text>
+    <text x="268" y="176" transform="rotate(-24 268 176)">2 · busca comando</text>
+    <text x="252" y="282" fill="#1f5fbf" font-weight="600">3 · mídia (SRT)</text>
+    <text x="625" y="94" fill="#1f5fbf" font-weight="600">4 · aula (HLS)</text>
+  </g>
+</svg>

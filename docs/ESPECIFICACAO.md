@@ -8,11 +8,12 @@ Este conjunto documenta a interpretação da imagem **“EduStream — Arquitetu
 
 | Documento | Conteúdo |
 |---|---|
-| [Requisitos](REQUISITOS.md) | Fontes, atores, 27 requisitos funcionais, 25 requisitos não funcionais, critérios de aceitação e regras de negócio |
-| [Decisões](DECISOES.md) | 24 registros de decisões: contexto, solução, justificativa e consequências |
+| [Requisitos](REQUISITOS.md) | Fontes, atores, 28 requisitos funcionais, 26 requisitos não funcionais, critérios de aceitação e regras de negócio |
+| [Decisões](DECISOES.md) | 26 registros de decisões: contexto, solução, justificativa e consequências |
 | [Funcionalidades](FUNCIONALIDADES.md) | Manual de todas as telas, ações, permissões, fluxos, campos e dados persistidos |
 | [Rastreabilidade](RASTREABILIDADE.md) | Relação entre diagrama, requisitos, decisões, código e evidências de teste |
 | [Arquitetura](ARQUITETURA.md) | Visão técnica dos módulos e da circulação da mídia |
+| [Diagramas UML](DIAGRAMAS.md) | Implantação, classes, sequências (vínculo e aula) e estados da aula e do Transmissor |
 | [API](API.md) | Contrato das rotas HTTP |
 | [Validação](VALIDACAO.md) | Testes executados e limites da validação |
 | [README](../README.md) | Instalação, execução e uso inicial |

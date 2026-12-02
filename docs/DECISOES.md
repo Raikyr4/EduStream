@@ -138,7 +138,7 @@ Origem e requisitos: [especificação](ESPECIFICACAO.md) e [requisitos](REQUISIT
 
 **Origem:** A. **Relacionados:** RF01, RF02, RNF12, RNF14.
 
-**Contexto:** o transmissor expõe uma página HTTP para o professor controlar a captura; qualquer site aberto no navegador poderia tentar acioná-la. **Decisão:** escutar apenas em `127.0.0.1`; aceitar somente `Host` de loopback (bloqueia *DNS rebinding*) e, em POST, somente `Origin` de loopback (bloqueia CSRF); aceitar apenas contas de professor; guardar o cookie do servidor em memória, nunca no navegador. O servidor recusa servir `transmissor.html`. **Justificativa:** a câmera e o microfone só podem ser acionados pelo próprio professor. **Consequências:** o transmissor fala com o servidor por HTTP; com o servidor atrás de HTTPS seria necessário habilitar TLS no cliente (cpp-httplib com OpenSSL).
+**Contexto:** o transmissor expõe uma página HTTP para o professor controlar a captura; qualquer site aberto no navegador poderia tentar acioná-la. **Decisão:** escutar apenas em `127.0.0.1`; aceitar somente `Host` de loopback (bloqueia *DNS rebinding*) e, em POST, somente `Origin` de loopback (bloqueia CSRF); aceitar apenas contas de professor; guardar o cookie do servidor em memória, nunca no navegador. O servidor recusa servir `transmissor.html`. **Justificativa:** a câmera e o microfone só podem ser acionados pelo próprio professor. **Consequências:** a página local não controla mais o início no fluxo principal, que passou ao portal (ADR25); continua oferecendo vínculo, diagnóstico e parada de emergência.
 
 ## ADR24 — Senha de ingestão de uso único fora do banco
 
@@ -146,3 +146,14 @@ Origem e requisitos: [especificação](ESPECIFICACAO.md) e [requisitos](REQUISIT
 
 **Contexto:** a porta SRT fica exposta na rede; um terceiro não pode injetar vídeo numa aula. **Decisão:** a cada `start` o servidor gera 128 bits aleatórios como senha SRT (AES-128), devolvida somente ao professor proprietário na resposta de sinalização e mantida só em memória. Cada tentativa também gera nova `stream_key` para os caminhos HLS. **Justificativa:** apenas o transmissor autorizado consegue publicar o fluxo. **Consequências:** reiniciar o servidor invalida a ingestão em curso (a aula vira `failed`).
 
+## ADR25 — Transmissor vinculado por código e comandado pelo portal
+
+**Origem:** D02 + A. **Relacionados:** RF01, RF02, RF28, RN16, RNF26.
+
+**Contexto:** no diagrama o professor inicia e encerra a aula, e a captura acontece no seu computador. Exigir login separado no Transmissor obrigava o professor a operar duas interfaces e a digitar a senha da conta numa página local. O computador do professor normalmente está atrás de NAT, então o servidor não consegue abrir conexão até ele. **Decisão:** o Transmissor pede ao servidor um código de vinculação (10 caracteres, 10 min) e recebe uma credencial de dispositivo. O professor confirma o código no portal, que associa o computador à sua conta. Daí em diante, o portal registra comandos (`start`, `stop`, `refresh`) com validade de 20 s, e o Transmissor os busca por consulta periódica a cada 1 s (`/api/transmitters/poll`), informando também estado e dispositivos. **Justificativa:** o professor controla tudo pela sala, sem expor a senha da conta ao aplicativo local, e a conexão sempre parte do computador do professor, o que atravessa NAT e firewall sem configuração. **Consequências:** o início tem até ~1 s de espera pela consulta; o servidor recebe uma requisição por segundo por Transmissor aberto; um computador sem consulta há mais de 12 s aparece offline. O login local foi mantido para testes de integração.
+
+## ADR26 — HTTPS no Transmissor com WinHTTP e credencial protegida por DPAPI
+
+**Origem:** A. **Relacionados:** RNF14, RNF26.
+
+**Contexto:** com o servidor publicado, a credencial de dispositivo e os comandos trafegam pela Internet; a credencial também precisa sobreviver a reinícios do computador. **Decisão:** para endereços `https://`, o Transmissor usa WinHTTP, que valida o certificado pelo repositório do Windows e não segue redirecionamentos. A credencial persistida é cifrada com `CryptProtectData` (DPAPI) da conta do Windows; no servidor só fica o hash SHA-256. **Justificativa:** usa a pilha TLS e o repositório de certificados do próprio sistema, sem incluir OpenSSL no executável, e impede que outra conta do computador reutilize a credencial copiando o arquivo. **Consequências:** o servidor continua sem TLS próprio e depende de proxy reverso; a solução é específica do Windows, como o resto do Transmissor.

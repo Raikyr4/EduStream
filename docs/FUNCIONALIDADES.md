@@ -58,27 +58,27 @@ A sala mostra título, estado, professor, disciplina, descrição, data, presen�
 
 O compartilhamento não envia mensagens e não cria convite público ou matrícula. O destinatário precisa se autenticar. Para outro computador, o endereço deve conter o IP/nome acessível do servidor, não `localhost`. A disponibilidade do botão de copiar depende das permissões e do contexto seguro aceito pelo navegador.
 
-### F10 — Aplicação EduStream Transmissor: aula, fonte e dispositivos — RF01, RF03, RF04, RF20
+### F10 — Vincular o EduStream Transmissor e escolher fonte e dispositivos — RF01, RF03, RF04, RF20, RF28
 
-O professor executa o **EduStream Transmissor** no próprio computador (`scripts/transmissor.ps1`), que abre `http://localhost:8090`. Ele entra com a mesma conta de professor do EduStream e informa o endereço do servidor de streaming (pode ser outro computador da rede). Contas de aluno são recusadas.
+O professor executa o **EduStream Transmissor** no próprio computador (`scripts/transmissor.ps1`), que abre a página local `http://localhost:8090`. O endereço do servidor vem de `EDUSTREAM_SERVER` (ou `-Server https://…`).
 
-1. **Escolha a aula:** lista as salas do professor ainda não encerradas; também é possível criar uma sala ali mesmo.
-2. **Captura de áudio e vídeo:**
+1. **Vincular o computador:** na página local, **Gerar código de vinculação** mostra um código de 10 caracteres, válido por 10 minutos. Na sala do portal, o professor clica **Vincular transmissor**, digita o código e confirma em **Vincular computador**. O computador passa a aparecer no estúdio como “Transmissor conectado”. O vínculo fica guardado no computador (credencial cifrada com a conta do Windows) e vale para as próximas aulas.
+2. **Escolher no estúdio da sala** o computador vinculado e a fonte:
 
 | Fonte | Comportamento |
 |---|---|
-| **Webcam e microfone** (padrão) | Captura a webcam (`mfvideosrc`) e o microfone (`wasapi2src`) deste computador. A lista vem do `gst-device-monitor`; “padrão do sistema” usa os dispositivos padrão do Windows. Depende de drivers e da permissão de acesso de aplicativos desktop à câmera/microfone |
+| **Webcam e microfone** (padrão) | Captura a webcam (`mfvideosrc`) e o microfone (`wasapi2src`) do computador do Transmissor. A lista, informada pelo Transmissor, vem do `gst-device-monitor`; “padrão do sistema” usa os dispositivos padrão do Windows. Depende de drivers e da permissão de acesso de aplicativos desktop à câmera/microfone |
 | **Sinal de teste** | GStreamer gera bola em movimento e tom senoidal; não abre câmera/microfone. Para demonstração e testes |
 
-3. **Inicie a aula:** botão **Iniciar aula**.
+3. **Iniciar:** botão **Iniciar transmissão** no estúdio.
 
-Na sala do Cliente EduStream, o professor proprietário vê o painel “Seu estúdio · EduStream Transmissor”, com o estado da aula e o botão **Abrir o Transmissor**; o navegador não inicia captura no servidor. Não existe pré-visualização local antes do início: o professor confere a imagem pela sala após a publicação. Fonte e dispositivos não mudam durante a transmissão. Não há controle de ganho, opção somente áudio/vídeo ou compartilhamento de tela.
+O computador aparece offline se não consultar o servidor por mais de 12 s; nesse caso o estúdio orienta abrir o Transmissor nele. O vínculo pode ser removido no portal (**Remover vínculo**) ou na página local (**Trocar conta vinculada**). A página local também aceita login direto de professor e início pela própria página, caminho usado em testes de integração. Não existe pré-visualização local antes do início: o professor confere a imagem pela sala após a publicação. Fonte e dispositivos não mudam durante a transmissão. Não há controle de ganho, opção somente áudio/vídeo ou compartilhamento de tela.
 
 ### F11 — Iniciar transmissão — RF01, RF05, RF06, RF21
 
-Ao clicar em **Iniciar aula**, o Transmissor envia a sinalização `start` ao servidor, que verifica sessão, papel, propriedade e estado; abre uma ingestão SRT numa porta livre, gera senha e chave novas e marca a aula **Conectando transmissor** (`starting`). O Transmissor então inicia a pipeline local (H.264 + AAC → MPEG-TS) e envia o fluxo por SRT.
+Ao clicar em **Iniciar transmissão**, o portal registra um comando para o computador escolhido (expira em 20 s). O Transmissor, que consulta o servidor a cada 1 s, recebe o comando e envia a sinalização `start` com a sua credencial de dispositivo. O servidor verifica vínculo, propriedade e estado; abre uma ingestão SRT numa porta livre, gera senha e chave novas e marca a aula **Conectando transmissor** (`starting`). O Transmissor então inicia a pipeline local (H.264 + AAC → MPEG-TS) e envia o fluxo por SRT.
 
-Quando a primeira playlist HLS é gravada, o servidor marca **Ao vivo**; o Transmissor mostra “Ao vivo”, tempo no ar, alunos assistindo e os dispositivos usados, e oferece **Abrir sala no EduStream**. Os alunos que já estiverem na sala detectam a mudança na próxima consulta. Vários professores podem transmitir ao mesmo tempo, cada um do seu computador, até o limite de ingestões do servidor (padrão 10).
+Quando a primeira playlist HLS é gravada, o servidor marca **Ao vivo**; o estúdio mostra o estado e o botão **Encerrar transmissão**, e o player da sala começa a tocar. Os alunos que já estiverem na sala detectam a mudança na próxima consulta. Vários professores podem transmitir ao mesmo tempo, cada um do seu computador, até o limite de ingestões do servidor (padrão 10).
 
 ### F12 — Assistir e controlar reprodução — RF08
 
@@ -88,7 +88,7 @@ Volume, pausa local e eventual tela cheia dependem dos controles nativos do nave
 
 ### F13 — Encerrar transmissão — RF02
 
-O professor clica **Encerrar aula** no Transmissor. O servidor grava `ended` e o horário de término, fecha a ingestão e remove a presença daquela aula; o Transmissor para a pipeline e volta à tela inicial. Novas requisições de mídia deixam de ser autorizadas; buffers já carregados no navegador podem ainda conter alguns segundos, e a sala muda na próxima atualização.
+O professor clica **Encerrar transmissão** no estúdio. O Transmissor recebe o comando, para a pipeline e sinaliza `stop`; o servidor grava `ended` e o horário de término, fecha a ingestão e remove a presença daquela aula. Novas requisições de mídia deixam de ser autorizadas; buffers já carregados no navegador podem ainda conter alguns segundos, e a sala muda na próxima atualização. Se o Transmissor estiver offline, a página local oferece **Parar captura neste computador**.
 
 O chat deixa de aceitar envio, mas suas últimas mensagens permanecem visíveis. A sala encerrada não pode ser reutilizada. Fechar apenas a página do Transmissor não encerra a aula; fechar o executável interrompe o fluxo, e o servidor marca a aula como interrompida.
 
@@ -97,7 +97,7 @@ O chat deixa de aceitar envio, mas suas últimas mensagens permanecem visíveis.
 - Aula pronta: player apresenta espera.
 - Aula conectando: player informa que a aula está começando.
 - Aula encerrada: apresenta mensagem de encerramento.
-- Pipeline local falhou (câmera ocupada, permissão negada, plugin ausente): o Transmissor mostra o erro do GStreamer e o caminho do log; **Tentar novamente** reinicia.
+- Pipeline local falhou (câmera ocupada, permissão negada, plugin ausente): o Transmissor informa o erro do GStreamer ao estúdio e mostra o caminho do log; **Iniciar transmissão** tenta de novo.
 - Mídia não chegou ao servidor em 30 s (rede/firewall UDP) ou o fluxo parou por 10 s (transmissor fechado, queda de rede): o servidor marca `failed`; o Transmissor e a sala mostram o motivo; o professor pode tentar de novo.
 - GStreamer ausente no servidor ou no transmissor: aviso de configuração e rejeição do início.
 - Limite de aulas simultâneas: início rejeitado com mensagem.
@@ -111,10 +111,11 @@ O chat deixa de aceitar envio, mas suas últimas mensagens permanecem visíveis.
 | Cadastro/login | Sim | Pode abrir nova sessão | Pode abrir nova sessão | Pode abrir nova sessão |
 | Catálogo e detalhes | Não | Sim | Sim | Sim |
 | Criar sala | Não | Não | Sim, tornando-se proprietário da nova sala | Sim |
-| Iniciar/encerrar a aula (pelo Transmissor) | Não | Não | Não | Sim, conforme estado |
+| Iniciar/encerrar a aula (estúdio + Transmissor vinculado) | Não | Não | Não | Sim, conforme estado |
 | Assistir à mídia | Não | Se `live` | Se `live` | Se `live` |
 | Ler últimas mensagens | Não | Sim | Sim | Sim |
 | Enviar mensagem | Não | Se `live` | Se `live` | Se `live` |
+| Vincular/remover Transmissor | Não | Não | Sim, na própria conta | Sim |
 | Contar como participante | Não | Se heartbeat recente | Se heartbeat recente | Não |
 | Compartilhar URL pela interface | Não | Sim | Sim | Sim |
 | Minhas aulas | Não | Não | Sim, suas próprias salas | Sim |
@@ -128,12 +129,12 @@ O endpoint de saúde não exige autenticação. As permissões críticas são ve
 
 **Precondições:** servidor e banco funcionando; EduStream Transmissor e GStreamer no computador do professor; conta de professor; porta UDP de ingestão acessível.
 
-1. Entrar no EduStream e criar a sala com título e disciplina (ou criá-la no Transmissor).
-2. Abrir o EduStream Transmissor e entrar com a conta de professor e o endereço do servidor.
-3. Escolher a aula, a webcam e o microfone (ou o sinal de teste).
-4. Clicar **Iniciar aula** e aguardar “Ao vivo”.
+1. Entrar no EduStream e criar a sala com título e disciplina.
+2. Abrir o EduStream Transmissor no computador com webcam e, se ainda não estiver vinculado, gerar o código e confirmá-lo em **Vincular transmissor** na sala.
+3. No estúdio, escolher o computador, a webcam e o microfone (ou o sinal de teste).
+4. Clicar **Iniciar transmissão** e aguardar “Ao vivo”.
 5. Compartilhar o endereço da sala; acompanhar reprodução, mensagens e presença pela sala.
-6. Clicar **Encerrar aula** no Transmissor.
+6. Clicar **Encerrar transmissão**.
 
 **Pós-condição:** sala encerrada no histórico, sem captura nem ingestão ativas e sem novos envios no chat. Em falha, consultar a mensagem/log, corrigir dispositivos, rede ou configuração e tentar novamente.
 
@@ -154,12 +155,12 @@ O endpoint de saúde não exige autenticação. As permissões críticas são ve
 **Precondições:** servidor e Transmissor executando; duas sessões de navegador independentes.
 
 1. Na primeira sessão, cadastrar professor e criar sala.
-2. No Transmissor, entrar como esse professor, escolher a sala e **Sinal de teste**, e clicar **Iniciar aula**.
+2. Vincular o Transmissor pelo código, escolher **Sinal de teste** no estúdio e clicar **Iniciar transmissão**.
 3. Na outra sessão, cadastrar aluno e abrir a sala.
 4. Confirmar imagem em movimento, ativar som e trocar mensagem.
-5. Encerrar pelo Transmissor.
+5. Encerrar pelo estúdio.
 
-**Resultado:** o caminho Transmissor → GStreamer → SRT → servidor → HLS → navegador é exercitado com mídia gerada, sem simular respostas da API.
+**Resultado:** o caminho portal → Transmissor → GStreamer → SRT → servidor → HLS → navegador é exercitado com mídia gerada, sem simular respostas da API.
 
 ## 8. Dados persistidos
 
@@ -172,8 +173,9 @@ Schema: `edustream`. Todos os identificadores de entidade são BIGINT gerados pe
 | `lessons` | `id`, `teacher_id`, `title`, `subject`, `description`, `status` (`ready`, `starting`, `live`, `ended`, `failed`), `source`, `stream_key`, `created_at`, `started_at`, `ended_at`, `error`; metadados e última tentativa de transmissão |
 | `attendance` | Chave composta `lesson_id`/`user_id`, `last_seen`; último heartbeat por usuário/aula |
 | `messages` | `id`, `lesson_id`, `user_id`, `body`, `created_at`; conversa textual |
+| `transmitters` | `id`, `teacher_id` (nulo até o vínculo), `token_hash` único, `pairing_code` e `pairing_expires_at`, `name`, `last_seen`, `report` (estado e dispositivos informados), `command` e `command_expires_at`; computadores vinculados e o comando pendente de cada um |
 
-Relacionamentos: um usuário pode ter várias sessões, aulas e mensagens; uma aula tem várias mensagens e registros de presença; cada aula pertence a um professor. O papel do proprietário é verificado pela aplicação. O esquema não contém tabela de turma, matrícula, gravação ou tentativa histórica de transmissão.
+Relacionamentos: um usuário pode ter várias sessões, aulas, mensagens e computadores transmissores; uma aula tem várias mensagens e registros de presença; cada aula pertence a um professor. O papel do proprietário é verificado pela aplicação. O esquema não contém tabela de turma, matrícula, gravação ou tentativa histórica de transmissão.
 
 `stream_key`, fonte e erro representam a tentativa mais recente conforme o caminho de atualização; não constituem trilha de auditoria. Os limites detalhados dos campos da interface não são todos reproduzidos como CHECKs de banco, portanto acesso SQL direto pode contornar parte da validação da aplicação.
 

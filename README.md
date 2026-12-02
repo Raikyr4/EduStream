@@ -15,7 +15,8 @@ Webcam + Microfone ─▶ Pipeline GStreamer ──SRT──▶ ingestão → HL
 A [especificação completa](docs/ESPECIFICACAO.md) distingue o que veio da imagem, das instruções do usuário, de inferências técnicas e de funcionalidades acrescentadas na implementação.
 
 - [Arquitetura](docs/ARQUITETURA.md): correspondência de cada caixa e seta do diagrama com o código.
-- [Requisitos funcionais e não funcionais](docs/REQUISITOS.md), [decisões](docs/DECISOES.md) (24 registros) e [funcionalidades](docs/FUNCIONALIDADES.md).
+- [Diagramas UML](docs/DIAGRAMAS.md): implantação, classes, sequências (vínculo e aula) e estados.
+- [Requisitos funcionais e não funcionais](docs/REQUISITOS.md), [decisões](docs/DECISOES.md) (26 registros) e [funcionalidades](docs/FUNCIONALIDADES.md).
 - [Matriz de rastreabilidade](docs/RASTREABILIDADE.md), [API](docs/API.md) e [validação realizada](docs/VALIDACAO.md).
 
 ## Organização
@@ -30,7 +31,8 @@ transmissor/     Aplicação EduStream Transmissor (C++, computador do professor
   src/           sinalização com o servidor, dispositivos, pipeline de captura, página local
 front/           Portal React (index.html) e tela local de vínculo e parada (transmissor.html)
 scripts/         preparação, build, servidor, transmissor e parada
-tests/           pipeline-smoke (C++), testes de API/streaming (Python) e E2E (Playwright)
+tests/           pipeline-smoke (C++), testes de API/streaming (Python), E2E (Playwright)
+                 e medição de RNFs (tests/nfr)
 docs/            análise do diagrama, decisões, API e validação
 .tools/          compilador local (ignorado no Git)
 ```
@@ -74,7 +76,7 @@ Ele abre **http://localhost:8090** no navegador. Para um servidor em outra máqu
 3. No estúdio da sala, selecione o computador, a **câmera** e o **microfone**, ou **Sinal de teste**. Clique em **Iniciar transmissão**. O estado passa de **Conectando** a **Ao vivo** quando o HLS estiver disponível.
 4. Em outro navegador ou janela anônima, use uma conta de aluno para assistir e participar do chat. O professor clica em **Encerrar transmissão** no portal. A tela local também oferece uma parada de emergência.
 
-Para a webcam real, feche programas que estejam usando a câmera e permita o acesso de aplicativos desktop à câmera/microfone nas configurações de privacidade do Windows. A captura só começa ao clicar em **Iniciar aula**.
+Para a webcam real, feche programas que estejam usando a câmera e permita o acesso de aplicativos desktop à câmera/microfone nas configurações de privacidade do Windows. A captura só começa ao clicar em **Iniciar transmissão** no estúdio da sala.
 
 ## Rede
 

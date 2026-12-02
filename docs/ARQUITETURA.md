@@ -79,10 +79,11 @@ Para encerrar, o professor clica **Encerrar transmissão** no portal. O Transmis
 ## Limites explícitos do MVP
 
 - O professor precisa executar o Transmissor e ter GStreamer no seu computador; o navegador não captura câmera diretamente.
-- Até `SRT_PORTS` (padrão 10) aulas ao vivo simultâneas por servidor; vários alunos consomem o mesmo HLS. Não foram realizados testes de carga.
+- Até `SRT_PORTS` (padrão 10) aulas ao vivo simultâneas por servidor; vários alunos consomem o mesmo HLS. O teste de carga com 10 espectadores simultâneos não teve erros nem travamentos ([VALIDACAO.md](VALIDACAO.md)).
 - Histórico guarda metadados e chat, **não gravações**. A ingestão mantém no máximo 12 segmentos; diretórios de sessões encerradas ficam em `back/runtime/` e podem ser limpos com o servidor parado.
 - Chat e estado da sala são consultados a cada 2,5 s. Presença é atualizada a cada 15 s.
-- A detecção de queda do transmissor leva até ~10 s; não há retomada automática.
+- A detecção de queda do transmissor leva até ~10 s (medido: ~5,6 s); não há retomada automática.
+- Latência de ponta a ponta medida em ~8,7 s: ~2,4 s até o segmento ser publicado (o `hlssink2` só fecha o segmento ao receber o GOP seguinte) e ~5,5 s de buffer do player (3 segmentos).
 - Código específico de Windows (processos, dispositivos). Portabilidade Linux/macOS não foi implementada.
 
 ## Segurança implementada
